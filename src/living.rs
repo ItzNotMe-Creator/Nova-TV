@@ -105,14 +105,40 @@ pub fn category(ui:&mut Ui,r:Rect,id:egui::Id,n:usize,label:&str,selected:bool,s
  text(ui,Pos2::new(rr.left()+60.*s,rr.center().y),Align2::LEFT_CENTER,label,17.*s,true,WHITE);
  ring(ui,rr,selected,12.);resp
 }
+fn control_icon(ui:&Ui,r:Rect,glyph:&str){
+ let p=ui.painter();let k=r.width()/24.;let c=r.center();let line=Stroke::new(1.7*k,Color32::from_gray(230));
+ let pt=|x:f32,y:f32|c+Vec2::new(x,y)*k;
+ match glyph{
+  "−"=>{p.line_segment([pt(-7.,0.),pt(7.,0.)],line);},
+  "+"=>{p.line_segment([pt(-7.,0.),pt(7.,0.)],line);p.line_segment([pt(0.,-7.),pt(0.,7.)],line);},
+  "⏻"=>{let points=(0..=32).map(|i|{let a=-0.95+i as f32/32.*5.04;pt(8.*a.cos(),8.*a.sin())}).collect();p.add(egui::Shape::line(points,line));p.line_segment([pt(0.,-11.),pt(0.,-2.)],line);},
+  "♪"=>{p.circle_filled(pt(-4.,5.),3.*k,line.color);p.line_segment([pt(-1.,5.),pt(-1.,-9.)],line);p.line_segment([pt(-1.,-9.),pt(7.,-6.)],line);},
+  "↗"=>{p.rect_stroke(Rect::from_center_size(c,Vec2::new(10.,19.)*k),3.,line,StrokeKind::Inside);p.circle_filled(pt(0.,6.),0.8*k,line.color);},
+  "◎"=>{p.circle_stroke(c,8.*k,line);p.circle_filled(c,2.4*k,line.color);p.line_segment([pt(-11.,0.),pt(-7.,0.)],line);},
+  "▸"=>{p.rect_stroke(Rect::from_center_size(c,Vec2::new(20.,15.)*k),3.,line,StrokeKind::Inside);p.add(egui::Shape::convex_polygon(vec![pt(-2.,-4.),pt(5.,0.),pt(-2.,4.)],line.color,Stroke::NONE));},
+  "▦"=>{for y in [-5.,5.]{for x in [-5.,5.]{p.rect_stroke(Rect::from_center_size(pt(x,y),Vec2::splat(7.*k)),1.5,line,StrokeKind::Inside);}}()},
+  _=>{p.circle_stroke(c,7.*k,line);p.circle_stroke(c,2.5*k,line);for i in 0..8{let a=i as f32*std::f32::consts::TAU/8.;let d=Vec2::new(a.cos(),a.sin())*k;p.line_segment([c+d*7.,c+d*10.],line);}()}
+ };
+}
 pub fn quick_tile(ui:&mut Ui,r:Rect,id:egui::Id,label:&str,value:&str,glyph:&str,selected:bool,s:f32)->Response{
  let resp=response(ui,r,id);let rr=focus_shape(ui,r,selected,id.with("quick-focus"),1.8*s);
  let p=ui.painter();
- p.rect_filled(rr,12.,if selected{Color32::from_rgb(78,83,98)}else{Color32::from_rgb(48,52,63)});
- p.text(rr.left_top()+Vec2::new(13.,12.)*s,Align2::LEFT_TOP,glyph,font(19.*s,true),Color32::from_gray(230));
+ p.rect_filled(rr,12.,if selected{Color32::from_rgb(63,68,82)}else{Color32::from_rgb(45,49,60)});
+ let icon=Rect::from_center_size(rr.left_top()+Vec2::new(24.,24.)*s,Vec2::splat(22.*s));control_icon(ui,icon,glyph);
  p.text(rr.left_bottom()+Vec2::new(13.,-29.)*s,Align2::LEFT_BOTTOM,label,font(13.*s,false),WHITE);
  p.text(rr.left_bottom()+Vec2::new(13.,-10.)*s,Align2::LEFT_BOTTOM,value,font(13.*s,true),Color32::from_rgb(181,196,219));
  ring(ui,rr,selected,12.);resp
+}
+pub fn shortcut(ui:&mut Ui,r:Rect,id:egui::Id,label:&str,value:&str,glyph:&str,selected:bool,s:f32)->Response{
+ let resp=response(ui,r,id);let rr=focus_shape(ui,r,selected,id.with("shortcut-focus"),2.*s);
+ let p=ui.painter();p.rect_filled(rr,14.,Color32::from_rgb(30,33,42));
+ let icon=Rect::from_center_size(Pos2::new(rr.left()+34.*s,rr.center().y),Vec2::splat(30.*s));
+ p.rect_filled(icon.expand(10.*s),12.,Color32::from_rgb(47,51,63));control_icon(ui,icon,glyph);
+ let x=rr.left()+70.*s;
+ text(ui,Pos2::new(x,rr.center().y-9.*s),Align2::LEFT_CENTER,label,17.*s,true,WHITE);
+ text(ui,Pos2::new(x,rr.center().y+14.*s),Align2::LEFT_CENTER,value,12.*s,false,MUTED);
+ text(ui,rr.right_center()-Vec2::new(15.*s,0.),Align2::RIGHT_CENTER,"›",22.*s,false,MUTED);
+ ring(ui,rr,selected,14.);resp
 }
 pub fn editorial(ui:&mut Ui,r:Rect,id:egui::Id,artwork:&Art,index:usize,title:&str,sub:&str,selected:bool,s:f32)->Response{
  let resp=response(ui,r,id);let rr=focus_shape(ui,r,selected,id.with("editorial-focus"),3.*s);

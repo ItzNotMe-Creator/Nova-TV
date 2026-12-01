@@ -104,3 +104,52 @@ mod tests{
  #[test]fn all_catalog_modules(){for n in 1..=10{let s=service(n).unwrap();assert!(allowed(n,s.url));}assert!(service(0).is_none());}
  #[test]fn navigation_boundary(){assert!(allowed(3,"https://accounts.google.com/"));assert!(!allowed(3,"https://youtube.com.evil.example"));assert!(!allowed(3,"https://evilyoutube.com"));assert!(!allowed(3,"http://youtube.com"));assert!(!allowed(3,"file:///C:/Windows/"));assert!(!allowed(3,"https://evil.example@youtube.com/"));assert!(!allowed(3,"https://youtube.com:8080/"));}
 }
+
+#[cfg(all(test,windows))]
+mod windows_smoke{
+ use raw_window_handle::{HasWindowHandle,WindowHandle,HandleError,RawWindowHandle,Win32WindowHandle};
+ use std::{num::NonZeroIsize,time::{Duration,Instant},sync::mpsc};
+ #[repr(C)]struct Point{x:i32,y:i32}
+ #[repr(C)]struct Msg{hwnd:isize,msg:u32,wparam:usize,lparam:isize,time:u32,pt:Point,private:u32}
+ #[link(name="user32")]extern "system"{
+  fn CreateWindowExW(ex:u32,class:*const u16,title:*const u16,style:u32,x:i32,y:i32,w:i32,h:i32,parent:isize,menu:isize,instance:isize,param:*mut std::ffi::c_void)->isize;
+  fn DestroyWindow(hwnd:isize)->i32;
+  fn PeekMessageW(msg:*mut Msg,hwnd:isize,min:u32,max:u32,remove:u32)->i32;
+  fn TranslateMessage(msg:*const Msg)->i32;
+  fn DispatchMessageW(msg:*const Msg)->isize;
+ }
+ #[link(name="kernel32")]extern "system"{fn GetModuleHandleW(name:*const u16)->isize;}
+ struct Parent(NonZeroIsize);
+ impl HasWindowHandle for Parent{
+  fn window_handle(&self)->Result<WindowHandle<'_>,HandleError>{
+   let h=Win32WindowHandle::new(self.0);
+   Ok(unsafe{WindowHandle::borrow_raw(RawWindowHandle::Win32(h))})
+  }
+ }
+ impl Drop for Parent{fn drop(&mut self){unsafe{DestroyWindow(self.0.get());}}}
+ fn pump(){unsafe{let mut msg:Msg=std::mem::zeroed();while PeekMessageW(&mut msg,0,0,0,1)!=0{TranslateMessage(&msg);DispatchMessageW(&msg);}}}
+ #[test]#[ignore="Requires installed WebView2 Runtime and a Windows desktop session"]
+ fn webview_child_smoke(){
+  let class:Vec<u16>="STATIC".encode_utf16().chain(Some(0)).collect();
+  let title:Vec<u16>="NovaTV runtime smoke".encode_utf16().chain(Some(0)).collect();
+  let hwnd=unsafe{CreateWindowExW(0,class.as_ptr(),title.as_ptr(),0x10cf0000,40,40,800,600,0,0,GetModuleHandleW(std::ptr::null()),std::ptr::null_mut())};
+  let parent=Parent(NonZeroIsize::new(hwnd).expect("Could not create native parent HWND"));
+  let profile=std::env::temp_dir().join(format!("NovaTV-Smoke-{}",std::process::id()));
+  let mut context=wry::WebContext::new(Some(profile.clone()));
+  let (loaded,rx)=mpsc::channel();
+  let view=wry::WebViewBuilder::with_web_context(&mut context)
+   .with_bounds(wry::Rect{position:wry::dpi::PhysicalPosition::new(0,40).into(),size:wry::dpi::PhysicalSize::new(640,480).into()})
+   .with_html("<!doctype html><html><head><title>NovaTV runtime ready</title></head><body><h1>NovaTV embedded test</h1></body></html>")
+   .with_on_page_load_handler(move|event,_|{if matches!(event,wry::PageLoadEvent::Finished){let _=loaded.send(());}})
+   .with_new_window_req_handler(|_|false)
+   .build_as_child(&parent).expect("WebView2 child creation failed");
+  let start=Instant::now();
+  loop{pump();if rx.try_recv().is_ok(){break;}assert!(start.elapsed()<Duration::from_secs(25),"Embedded page did not load");std::thread::sleep(Duration::from_millis(10));}
+  let (tx,rx)=mpsc::channel();view.evaluate_script_with_callback("document.title",move|value|{let _=tx.send(value);}).unwrap();
+  let start=Instant::now();let value=loop{pump();if let Ok(v)=rx.try_recv(){break v;}assert!(start.elapsed()<Duration::from_secs(15),"Embedded DOM did not respond");std::thread::sleep(Duration::from_millis(10));};
+  assert_eq!(value,"\"NovaTV runtime ready\"");
+  view.set_visible(false).unwrap();drop(view);drop(context);drop(parent);
+  let _=std::fs::remove_dir_all(profile);
+  println!("Verified real WebView2 child creation, HTML loading, DOM response and close.");
+ }
+}

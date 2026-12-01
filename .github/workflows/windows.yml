@@ -53,10 +53,12 @@ jobs:
         shell: pwsh
         run: ./scripts/smoke-ui.ps1
       - uses: actions/upload-artifact@v4
-        if: hashFiles('dist/NovaTV-screenshot.png') != ''
+        if: always() && hashFiles('dist/NovaTV-home.png', 'dist/NovaTV-apps.png') != ''
         with:
           name: NovaTV-native-screenshot
-          path: dist/NovaTV-screenshot.png
+          path: |
+            dist/NovaTV-home.png
+            dist/NovaTV-apps.png
       - name: Package preview installer
         shell: pwsh
         run: |

@@ -1,0 +1,40 @@
+[Setup]
+AppId={{BD6C402D-113C-4CB8-99A5-F27C4F1A297D}
+AppName=NovaTV TV Account Setup
+AppVersion=0.5.0
+CreateAppDir=no
+Uninstallable=no
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+DisableProgramGroupPage=yes
+OutputDir=..\dist
+OutputBaseFilename=NovaTV-TVAccount-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+[Files]
+Source: "..\target\release\novatv.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
+Source: "Setup-TVAccount.ps1"; DestDir: "{tmp}"; Flags: deleteafterinstall
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  ResultCode: Integer;
+  Params: String;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Params := '-NoProfile -ExecutionPolicy RemoteSigned -File "' +
+      ExpandConstant('{tmp}\Setup-TVAccount.ps1') + '" -Executable "' +
+      ExpandConstant('{tmp}\novatv.exe') + '"';
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      Params, ExpandConstant('{tmp}'), SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+      MsgBox('Could not launch TV account setup. No success is assumed.', mbError, MB_OK)
+    else if ResultCode = 0 then
+      MsgBox('TV account setup completed. Sign out and choose TV. Your original account is unchanged.', mbInformation, MB_OK)
+    else if ResultCode = 2 then
+      MsgBox('TV account setup cancelled.', mbInformation, MB_OK)
+    else
+      MsgBox('TV account setup failed. The script attempts to roll back any changes it made.', mbError, MB_OK);
+  end;
+end;

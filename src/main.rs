@@ -346,6 +346,7 @@ fn main()->eframe::Result{
  std::panic::set_hook(Box::new(|info|write_startup_log(&info.to_string())));
  platform::keep_awake();
  let args=std::env::args_os().skip(1).collect::<Vec<_>>();
+ if args.iter().any(|a|a=="--tv-account"){if let Err(e)=runtime::prepare_tv_account(){write_startup_log(&e);}}
  let wgpu=args.iter().any(|a|a=="--wgpu");
  let explicit=wgpu||args.iter().any(|a|a=="--glow");
  let capture=args.windows(2).find(|a|a[0]=="--capture").map(|a|PathBuf::from(&a[1]));

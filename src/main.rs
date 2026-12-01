@@ -8,6 +8,7 @@ mod pairing;
 mod platform;
 mod remote;
 mod runtime;
+#[cfg(test)]mod preview;
 use eframe::egui::{self,Align2,Color32,Pos2,Rect,Vec2};
 use std::{path::PathBuf,time::{Duration,Instant}};
 use remote::Command;
@@ -121,7 +122,7 @@ impl Tv{
   let Some(session)=self.session.as_mut()else{return;};
   let n=session.service;let origin=session.origin();let status=session.status.clone();
   let issue=session.issue().map(str::to_owned);
-  let labels=["Home","Back","Reload","Restart"];
+  let labels=["Home","Back","Reload","Restart","Sign in"];
   let mut action=None;
   for (i,label) in labels.iter().enumerate(){let rr=Rect::from_min_size(Pos2::new(r.left()+12.+i as f32*87.*s,r.top()+10.),Vec2::new(80.*s,h-20.));
    let id=ui.id().with(("runtime-bar",i));if living::nav(ui,rr,id,label,i==0,false,s).clicked(){action=Some(i);}
@@ -129,12 +130,12 @@ impl Tv{
   let right=r.right()-18.;
   living::text(ui,Pos2::new(right,r.top()+h*0.28),Align2::RIGHT_CENTER,APPS[n],18.*s,true,living::WHITE);
   let caption=issue.as_deref().map(str::to_owned).unwrap_or_else(||format!("{} · {}",origin,status));
-  let available=(r.width()-4.*87.*s-54.).max(60.);
+  let available=(r.width()-5.*87.*s-54.).max(60.);
   let text_rect=Rect::from_min_max(Pos2::new(right-available,r.top()+h*0.46),Pos2::new(right,r.top()+h-4.));
   let p=ui.painter().with_clip_rect(text_rect);
   let galley=p.layout(caption,egui::FontId::proportional(12.*s),if issue.is_some(){Color32::from_rgb(245,195,129)}else{living::MUTED},available);
   p.galley(Pos2::new(right-galley.size().x,text_rect.top()),galley,living::MUTED);
-  match action{Some(0)=>{self.close_session();self.go_home();ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},Some(1)=>{session.clear_issue();session.back();session.focus();},Some(2)=>{session.reload();session.focus();},Some(3)=>{session.restart();session.focus();},_=>{}}
+  match action{Some(0)=>{self.close_session();self.go_home();ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},Some(1)=>{session.clear_issue();session.back();session.focus();},Some(2)=>{session.reload();session.focus();},Some(3)=>{session.restart();session.focus();},Some(4)=>{session.sign_in();session.focus();},_=>{}}
  }
  fn toggle_pin(&mut self,n:usize){
   if n==0{return;}

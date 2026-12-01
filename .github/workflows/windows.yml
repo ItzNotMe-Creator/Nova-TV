@@ -35,6 +35,11 @@ jobs:
       - name: Fetch optional CC0 artwork
         run: python scripts/fetch_artwork.py
       - run: cargo test
+      - name: Verify native embedded WebView2 child (required)
+        timeout-minutes: 3
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --disable-gpu
+        run: cargo test runtime::windows_smoke::webview_child_smoke -- --ignored --nocapture
       - run: cargo build --release
       - name: Validate TV-account setup script syntax
         shell: pwsh

@@ -111,23 +111,30 @@ impl Tv{
    Err(e)=>self.notify(format!("Could not enable module: {e}")),
   }
  }
- fn install_label(&self,n:usize)->&'static str{if self.modules[n]{"Open · embedded web"}else{"Install module"}}
+ fn install_label(&self,n:usize)->&'static str{if self.modules[n]{"Open"}else{"Install"}}
  fn close_session(&mut self){self.pending_service=None;if let Some(session)=self.session.take(){session.close();}}
  fn session_bounds(r:Rect)->Rect{let header=(r.height()*0.09).clamp(48.,78.);Rect::from_min_max(Pos2::new(r.left(),r.top()+header),r.max)}
  fn session_ui(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
   let r=ui.max_rect();let bounds=Self::session_bounds(r);
-  ui.painter().rect_filled(r,0.,Color32::from_rgb(12,16,24));
+  ui.painter().rect_filled(r,0.,Color32::from_rgb(12,12,15));
   let h=bounds.top()-r.top();let s=(h/65.).clamp(0.7,1.3);
-  let Some(session)=self.session.as_ref()else{return;};
+  let Some(session)=self.session.as_mut()else{return;};
   let n=session.service;let origin=session.origin();let status=session.status.clone();
-  let labels=["Home","Back","Reload","Focus app"];
+  let issue=session.issue().map(str::to_owned);
+  let labels=["Home","Back","Reload","Restart"];
   let mut action=None;
-  for (i,label) in labels.iter().enumerate(){let rr=Rect::from_min_size(Pos2::new(r.left()+10.+i as f32*110.*s,r.top()+7.),Vec2::new(102.*s,h-14.));
-   let id=ui.id().with(("runtime-bar",i));if living::button(ui,rr,id,label,false,i==0,s).clicked(){action=Some(i);}
+  for (i,label) in labels.iter().enumerate(){let rr=Rect::from_min_size(Pos2::new(r.left()+12.+i as f32*87.*s,r.top()+10.),Vec2::new(80.*s,h-20.));
+   let id=ui.id().with(("runtime-bar",i));if living::nav(ui,rr,id,label,i==0,false,s).clicked(){action=Some(i);}
   }
-  living::text(ui,Pos2::new(r.right()-14.,r.top()+h*0.32),Align2::RIGHT_CENTER,APPS[n],18.*s,true,living::WHITE);
-  let caption=format!("{} · {}",origin,status);living::text(ui,Pos2::new(r.right()-14.,r.top()+h*0.72),Align2::RIGHT_CENTER,&living::truncate(&caption,80),12.*s,false,living::MUTED);
-  match action{Some(0)=>{self.close_session();self.go_home();ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},Some(1)=>{session.back();session.focus();},Some(2)=>{session.reload();session.focus();},Some(3)=>session.focus(),_=>{}}
+  let right=r.right()-18.;
+  living::text(ui,Pos2::new(right,r.top()+h*0.28),Align2::RIGHT_CENTER,APPS[n],18.*s,true,living::WHITE);
+  let caption=issue.as_deref().map(str::to_owned).unwrap_or_else(||format!("{} · {}",origin,status));
+  let available=(r.width()-4.*87.*s-54.).max(60.);
+  let text_rect=Rect::from_min_max(Pos2::new(right-available,r.top()+h*0.46),Pos2::new(right,r.top()+h-4.));
+  let p=ui.painter().with_clip_rect(text_rect);
+  let galley=p.layout(caption,egui::FontId::proportional(12.*s),if issue.is_some(){Color32::from_rgb(245,195,129)}else{living::MUTED},available);
+  p.galley(Pos2::new(right-galley.size().x,text_rect.top()),galley,living::MUTED);
+  match action{Some(0)=>{self.close_session();self.go_home();ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},Some(1)=>{session.clear_issue();session.back();session.focus();},Some(2)=>{session.reload();session.focus();},Some(3)=>{session.restart();session.focus();},_=>{}}
  }
  fn toggle_pin(&mut self,n:usize){
   if n==0{return;}
@@ -199,33 +206,34 @@ impl Tv{
   living::text(ui,p+Vec2::new(2.,56.)*s,Align2::LEFT_TOP,subtitle,17.*s,false,living::MUTED);
  }
  fn home_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
-  self.heading(ui,r,s,"For You","Your entertainment, all in one place.");
-  let m=45.*s;let gap=17.*s;let w=r.width()-m*2.;
-  let y=r.top()+202.*s;let h=(r.height()*0.43).max(130.*s);
-  let large=(w-gap*3.)*0.40;let small=(w-gap*3.-large)/3.;
-  let (first_title,first_sub)=if let Some(v)=self.videos.first(){(living::truncate(&v.title,36),"Your local video".to_owned())}else{("Movies & series".to_owned(),"Netflix · Embedded web".to_owned())};
-  let titles=[first_title,"Live television".into(),"Gaming & live".into(),"Music".into()];
-  let subs=[first_sub,"DELTA TV · Embedded web".to_owned(),"Twitch · Embedded web".to_owned(),"Spotify · Embedded web".to_owned()];
-  let mut x=r.left()+m;
+  let m=46.*s;let gap=14.*s;let w=r.width()-m*2.;
+  let labels=["Movies & series","Live TV","Live streams","Music"];
+  let service_ids=[4,1,2,7];
+  let hero_index=if self.row==1{self.col.min(3)}else{0};
+  let hero=Rect::from_min_max(Pos2::new(r.left()+m,r.top()+92.*s),Pos2::new(r.right()-m,r.bottom()-300.*s));
+  let title=if hero_index==0{self.videos.first().map(|v|living::truncate(&v.title,42)).unwrap_or_else(||"Movie night".into())}else{["","Live television","Watch live","Find your sound"][hero_index].into()};
+  let sub=if hero_index==0&&!self.videos.is_empty(){"Your library"}else{APPS[service_ids[hero_index]]};
+  let hero_id=ui.id().with("cinematic");let res=living::hero(ui,hero,hero_id,&self.art,hero_index,&title,sub,s);
+  if res.clicked(){self.focus(1,hero_index);self.activate(ctx);}
+  let cy=hero.bottom()+16.*s;let ch=63.*s;let cw=(w-3.*gap)/4.;
   for i in 0..4{
-   let width=if i==0{large}else{small};let rr=Rect::from_min_size(Pos2::new(x,y),Vec2::new(width,h));let id=ui.id().with(("feature",i));
-   let res=living::feature(ui,rr,id,&self.art,i,&titles[i],&subs[i],self.selected(1,i),s);self.click(ui,&res,1,i,ctx);x+=width+gap;
+   let rr=Rect::from_min_size(Pos2::new(r.left()+m+i as f32*(cw+gap),cy),Vec2::new(cw,ch));
+   let id=ui.id().with(("category",i));let res=living::category(ui,rr,id,service_ids[i],labels[i],self.selected(1,i),s);
+   self.click(ui,&res,1,i,ctx);
   }
-  let dock_y=r.bottom()-149.*s;let dock_h=96.*s;
-  let ids=self.home_ids();let inner_gap=11.*s;let dw=(w*0.83).min(ids.len() as f32*151.*s+26.*s);
-  let dock=Rect::from_center_size(Pos2::new(r.center().x,dock_y+dock_h/2.),Vec2::new(dw,dock_h));living::panel(ui,dock);
-  living::text(ui,Pos2::new(dock.left()+3.*s,dock.top()-12.*s),Align2::LEFT_BOTTOM,"Favorite apps",17.*s,true,living::WHITE);
-  let inset=10.*s;let cell=(dw-inset*2.-inner_gap*(ids.len().saturating_sub(1) as f32))/ids.len() as f32;
+  let ids=self.home_ids();let dy=r.bottom()-137.*s;let dh=95.*s;
+  living::text(ui,Pos2::new(r.left()+m,dy-12.*s),Align2::LEFT_BOTTOM,"Your apps",19.*s,true,living::WHITE);
+  let cell=(w-gap*(ids.len().saturating_sub(1) as f32))/ids.len() as f32;
   for(col,n)in ids.iter().copied().enumerate(){
-   let rr=Rect::from_min_size(Pos2::new(dock.left()+inset+col as f32*(cell+inner_gap),dock.top()+inset),Vec2::new(cell,dock_h-inset*2.));let id=ui.id().with(("dock",n));
+   let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(cell+gap),dy),Vec2::new(cell,dh));let id=ui.id().with(("dock",n));
    let res=living::app(ui,rr,id,n,APPS[n],self.selected(2,col),None,s);self.click(ui,&res,2,col,ctx);
   }
  }
  fn apps_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
-  self.heading(ui,r,s,"Apps","Install internal service modules. Open them inside NovaTV.");
-  let m=45.*s;let gap=18.*s;let w=(r.width()-2.*m-4.*gap)/5.;let h=154.*s;
+  self.heading(ui,r,s,"Apps","Your entertainment collection");
+  let m=46.*s;let gap=20.*s;let w=(r.width()-2.*m-4.*gap)/5.;let h=144.*s;
   for(i,n)in ORDER.into_iter().enumerate(){
-   let row=i/5+1;let col=i%5;let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+gap),r.top()+205.*s+(row-1) as f32*(h+gap)),Vec2::new(w,h));
+   let row=i/5+1;let col=i%5;let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+gap),r.top()+194.*s+(row-1) as f32*(h+gap+14.*s)),Vec2::new(w,h));
    let id=ui.id().with(("app",n));let res=living::app(ui,rr,id,n,APPS[n],self.selected(row,col),Some(self.install_label(n)),s);self.click(ui,&res,row,col,ctx);
   }
   let y=r.bottom()-108.*s;let x=r.left()+m;
@@ -288,10 +296,10 @@ impl Tv{
   let logo=Rect::from_min_size(p.min+Vec2::new(25.,25.)*s,Vec2::new(250.*s,205.*s));ui.painter().rect_filled(logo,18.,Color32::from_rgb(9,15,23));living::mark(ui,logo.shrink(34.*s),n,APPS[n],s);
   let x=logo.right()+35.*s;let y=p.top()+32.*s;
   living::text(ui,Pos2::new(x,y),Align2::LEFT_TOP,APPS[n],31.*s,true,living::WHITE);
-  let line=if self.modules[n]{"This internal service module is installed."}else{"Install enables the official service in NovaTV. No Store download."};
+  let line=if self.modules[n]{"Ready to open inside NovaTV."}else{"Add this service to your NovaTV collection."};
   living::text(ui,Pos2::new(x,y+53.*s),Align2::LEFT_TOP,line,17.*s,false,living::MUTED);
-  living::text(ui,Pos2::new(x,y+90.*s),Align2::LEFT_TOP,"Opens the official website in an embedded WebView2 window.",15.*s,false,living::MUTED);
-  living::text(ui,Pos2::new(x,y+120.*s),Align2::LEFT_TOP,"Provider login and protected playback may require a supported browser.",15.*s,false,living::MUTED);
+  living::text(ui,Pos2::new(x,y+90.*s),Align2::LEFT_TOP,runtime::auth_hint(n),15.*s,false,living::MUTED);
+  living::text(ui,Pos2::new(x,y+120.*s),Align2::LEFT_TOP,"Some sign-in methods and protected playback are not supported in embedded views.",15.*s,false,living::MUTED);
   let labels=[if self.modules[n]{"Open"}else{"Install"},"About module",if self.pins[n]{"Remove from dock"}else{"Add to dock"},"Back"];
   let w=(r.width()-2.*m-3.*15.*s)/4.;
   for(col,label)in labels.iter().enumerate(){let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+15.*s),r.bottom()-118.*s),Vec2::new(w,49.*s));let id=ui.id().with(("detail",col));

@@ -162,6 +162,7 @@ struct RemoteView: View {
                         HStack { control("speaker.minus", "Volume down", "volume_down"); control("speaker.slash", "Mute", "mute"); control("speaker.plus", "Volume up", "volume_up") }
                         Toggle("Magic Pointer", isOn: $pointer).onChange(of: pointer) { _, value in if value { remote.startMotion() } else { remote.stopMotion() } }
                         Slider(value: $remote.sensitivity, in: 0.3...2.5) { Text("Sensitivity") }
+                        if pointer { Button { remote.send("click") } label: { Label("Pointer click", systemImage: "cursorarrow.click").frame(maxWidth: .infinity).padding() }.buttonStyle(.borderedProminent).tint(.purple) }
                         Button("Disconnect", role: .destructive) { pointer = false; remote.disconnect() }
                     }
                 }.padding(24)

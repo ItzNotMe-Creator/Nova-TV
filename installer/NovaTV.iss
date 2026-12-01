@@ -1,5 +1,5 @@
 #define MyAppName "NovaTV"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.5.0"
 [Setup]
 AppId={{40DF8748-0B13-44D9-8FC0-CB7F04B4A52B}
 AppName={#MyAppName}

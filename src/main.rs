@@ -9,9 +9,8 @@ mod platform;
 mod remote;
 mod runtime;
 use eframe::egui::{self,Align2,Color32,Pos2,Rect,Vec2};
-use std::{path::PathBuf,sync::mpsc,time::{Duration,Instant}};
+use std::{path::PathBuf,time::{Duration,Instant}};
 use remote::Command;
-use apps::Availability;
 
 const APPS:[&str;11]=["Apps","DELTA TV","Twitch","YouTube","Netflix","Disney+","Prime Video","Spotify","Pathé Thuis","Videoland","Apple TV"];
 const ORDER:[usize;10]=[4,3,1,2,10,7,5,6,8,9];
@@ -36,8 +35,6 @@ fn save_pins(a:&[bool;11])->std::io::Result<()>{
 }
 struct Tv{
  page:Page,return_page:Page,row:usize,col:usize,selected_app:usize,pins:[bool;11],
- availability:[Availability;11],scan_pending:bool,was_focused:bool,last_scan:Instant,scan_tx:mpsc::Sender<[Availability;11]>,scan_rx:mpsc::Receiver<[Availability;11]>,
- install_tx:mpsc::Sender<(usize,Result<(),String>)>,install_rx:mpsc::Receiver<(usize,Result<(),String>)>,installing:Option<usize>,install_result:[Option<String>;11],
  art:living::Art,videos:Vec<library::Video>,library_offset:usize,
  message:String,message_at:Instant,started:Instant,screen_dark:bool,
  pairing:Option<pairing::Pairing>,overlay:Option<overlay::Overlay>,
@@ -46,23 +43,15 @@ struct Tv{
 }
 impl Tv{
  fn new(ctx:&egui::Context,start_scan:bool)->Self{
-  let(scan_tx,scan_rx)=mpsc::channel();let(install_tx,install_rx)=mpsc::channel();
   let mut tv=Self{
    page:Page::Home,return_page:Page::Apps,row:1,col:0,selected_app:4,pins:load_pins(),
-   availability:std::array::from_fn(|_|Availability::Checking),scan_pending:false,was_focused:true,last_scan:Instant::now(),scan_tx,scan_rx,install_tx,install_rx,installing:None,install_result:std::array::from_fn(|_|None),
    art:living::Art::new(ctx),videos:Vec::new(),library_offset:0,message:String::new(),message_at:Instant::now(),
    started:Instant::now(),screen_dark:false,pairing:None,overlay:None,capture_path:None,capture_requested:false,modules:runtime::load_modules(),pending_service:None,session:None,
   };
-  tv.availability[0]=Availability::Available;
-  if start_scan{tv.refresh_apps();tv.refresh_library();}
+  if start_scan{tv.refresh_library();}
   tv
  }
  fn notify(&mut self,s:impl Into<String>){self.message=s.into();self.message_at=Instant::now();}
- fn refresh_apps(&mut self){
-  if self.scan_pending{return;}
-  self.scan_pending=true;self.last_scan=Instant::now();
-  let tx=self.scan_tx.clone();std::thread::spawn(move||{let _=tx.send(apps::scan());});
- }
  fn refresh_library(&mut self){self.videos=library::scan();self.library_offset=0;self.clamp_focus();}
  fn home_ids(&self)->Vec<usize>{let mut a=ORDER.into_iter().filter(|n|self.pins[*n]).collect::<Vec<_>>();a.push(0);a}
  fn page_rows(&self)->[usize;4]{
@@ -81,7 +70,7 @@ impl Tv{
  }
  fn go(&mut self,p:Page){
   self.page=p;self.row=1;self.col=0;self.clamp_focus();
-  if p==Page::Apps{self.selected_app=ORDER[0];self.refresh_apps();}
+  if p==Page::Apps{self.selected_app=ORDER[0];}
   if p==Page::Library{self.refresh_library();}
  }
  fn go_home(&mut self){self.go(Page::Home);}
@@ -160,7 +149,7 @@ impl Tv{
    1=>{if self.overlay.is_some(){self.overlay=None;self.notify("Magic Pointer halo disabled.");}else{match overlay::Overlay::start(){Ok(o)=>{self.overlay=Some(o);self.notify("Magic Pointer halo enabled.");},Err(e)=>self.notify(e)}}},
    2=>self.toggle_screen(),3=>{platform::apply(&Command::Mute);},
    4=>{platform::apply(&Command::VolumeDown);},5=>{platform::apply(&Command::VolumeUp);},
-   6=>{self.refresh_apps();self.notify("Checking installed Windows apps…");},_=>ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+   6=>{self.modules=runtime::load_modules();self.notify("Service modules refreshed.");},_=>ctx.send_viewport_cmd(egui::ViewportCommand::Close),
   }
  }
  fn activate(&mut self,ctx:&egui::Context){
@@ -170,7 +159,7 @@ impl Tv{
    Page::Home=>if self.row==1{
     if self.col==0&&!self.videos.is_empty(){self.open_video(0);}else{self.launch([4,1,2,7][self.col.min(3)]);}
    }else if let Some(n)=self.home_ids().get(self.col).copied(){self.launch(n)},
-   Page::Apps=>if self.row<=2{let n=ORDER[(self.row-1)*5+self.col];self.launch(n);}else if self.col==0{self.detail(self.selected_app);}else{self.refresh_apps();self.notify("Checking installed Windows apps…");},
+   Page::Apps=>if self.row<=2{let n=ORDER[(self.row-1)*5+self.col];self.launch(n);}else if self.col==0{self.detail(self.selected_app);}else{self.modules=runtime::load_modules();self.notify("Service modules refreshed.");},
    Page::Library=>if self.row==3{self.library_action(self.col);}else{self.open_video(self.library_offset+(self.row-1)*4+self.col);},
    Page::Settings=>self.setting((self.row-1)*4+self.col,ctx),
    Page::Detail=>match self.col{0=>if !self.modules[self.selected_app]{self.install(self.selected_app)}else{self.launch(self.selected_app)},1=>{self.notify("Modules use the official service inside NovaTV. Playback compatibility varies.");},2=>self.toggle_pin(self.selected_app),_=>self.go(self.return_page)},
@@ -182,7 +171,7 @@ impl Tv{
   if self.screen_dark{platform::wake_screen();self.screen_dark=false;}
   if matches!(c,Command::Home){self.close_session();self.go_home();ctx.send_viewport_cmd(egui::ViewportCommand::Focus);return;}
   if let Some(session)=self.session.as_ref(){if matches!(c,Command::Back){session.back();}else if platform::nova_foreground(){platform::apply(&c);}return;}
-  if !ctx.input(|i|i.focused){platform::apply(&c);return;}
+  if !ctx.input(|i|i.focused){return;}
   match c{Command::Back=>self.back(),Command::Up=>self.move_focus(0,-1),Command::Down=>self.move_focus(0,1),Command::Left=>self.move_focus(-1,0),Command::Right=>self.move_focus(1,0),Command::Select=>self.activate(ctx),other=>{platform::apply(&other);}}
  }
  fn click(&mut self,ui:&egui::Ui,response:&egui::Response,row:usize,col:usize,ctx:&egui::Context){
@@ -240,7 +229,7 @@ impl Tv{
    let id=ui.id().with(("app",n));let res=living::app(ui,rr,id,n,APPS[n],self.selected(row,col),Some(self.install_label(n)),s);self.click(ui,&res,row,col,ctx);
   }
   let y=r.bottom()-108.*s;let x=r.left()+m;
-  for (col,label) in [format!("Manage {}",APPS[self.selected_app]),"Refresh apps".into()].iter().enumerate(){
+  for (col,label) in [format!("Manage {}",APPS[self.selected_app]),"Refresh modules".into()].iter().enumerate(){
    let rr=Rect::from_min_size(Pos2::new(x+col as f32*250.*s,y),Vec2::new(234.*s,46.*s));let id=ui.id().with(("appaction",col));
    let res=living::button(ui,rr,id,label,self.selected(3,col),col==0,s);self.click(ui,&res,3,col,ctx);
   }
@@ -265,7 +254,7 @@ impl Tv{
  }
  fn settings_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
   self.heading(ui,r,s,"Settings","Control NovaTV, your iPhone remote and this display.");
-  let labels=[if self.pairing.is_some(){"Revoke remote key"}else{"Pair iPhone"},if self.overlay.is_some(){"Magic Pointer · On"}else{"Magic Pointer · Off"},"Screen power","Mute","Volume down","Volume up","Refresh apps","Exit NovaTV"];
+  let labels=[if self.pairing.is_some(){"Revoke remote key"}else{"Pair iPhone"},if self.overlay.is_some(){"Magic Pointer · On"}else{"Magic Pointer · Off"},"Screen power","Mute","Volume down","Volume up","Refresh modules","Exit NovaTV"];
   let m=45.*s;let gap=15.*s;let w=(r.width()-2.*m-gap*3.)/4.;let h=57.*s;
   for(i,label)in labels.iter().enumerate(){let row=i/4+1;let col=i%4;let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+gap),r.top()+202.*s+(row-1)as f32*(h+gap)),Vec2::new(w,h));let id=ui.id().with(("settings",i));
    let res=living::button(ui,rr,id,label,self.selected(row,col),i==0,s);self.click(ui,&res,row,col,ctx);
@@ -304,13 +293,6 @@ impl Tv{
   living::text(ui,Pos2::new(x,y+90.*s),Align2::LEFT_TOP,"Opens the official website in an embedded WebView2 window.",15.*s,false,living::MUTED);
   living::text(ui,Pos2::new(x,y+120.*s),Align2::LEFT_TOP,"Provider login and protected playback may require a supported browser.",15.*s,false,living::MUTED);
   let labels=[if self.modules[n]{"Open"}else{"Install"},"About module",if self.pins[n]{"Remove from dock"}else{"Add to dock"},"Back"];
-  if let Some(result)=&self.install_result[n]{living::text(ui,Pos2::new(r.left()+m,p.bottom()+26.*s),Align2::LEFT_CENTER,&living::truncate(result,120),14.*s,false,living::MUTED);}
-  if self.installing==Some(n){
-   let bar=Rect::from_min_size(Pos2::new(r.left()+m,p.bottom()+48.*s),Vec2::new(r.width()-2.*m,6.*s));
-   ui.painter().rect_filled(bar,3.,Color32::from_gray(55));
-   let travel=(bar.width()*0.72).max(0.);let x=((self.started.elapsed().as_secs_f32()*0.5).sin()*0.5+0.5)*travel;
-   ui.painter().rect_filled(Rect::from_min_size(bar.min+Vec2::new(x,0.),Vec2::new(bar.width()*0.28,bar.height())),3.,Color32::from_rgb(160,206,244));ctx.request_repaint_after(Duration::from_millis(32));
-  }
   let w=(r.width()-2.*m-3.*15.*s)/4.;
   for(col,label)in labels.iter().enumerate(){let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+15.*s),r.bottom()-118.*s),Vec2::new(w,49.*s));let id=ui.id().with(("detail",col));
    let res=living::button(ui,rr,id,label,self.selected(1,col),col==0,s);self.click(ui,&res,1,col,ctx);
@@ -337,19 +319,10 @@ impl eframe::App for Tv{
    if let Some(shot)=shot{let pixels=shot.pixels.iter().flat_map(|p|p.to_array()).collect::<Vec<_>>();if let Err(e)=image::save_buffer(path,&pixels,shot.size[0] as u32,shot.size[1] as u32,image::ColorType::Rgba8){write_startup_log(&format!("Screenshot failed: {e}"));}ctx.send_viewport_cmd(egui::ViewportCommand::Close);return;}
   }
   if self.pairing.is_some(){ctx.request_repaint_after(Duration::from_millis(16));let commands:Vec<_>=self.pairing.as_ref().unwrap().rx.try_iter().take(32).collect();for c in commands{self.command(c,ctx);}}
-  if let Ok(status)=self.scan_rx.try_recv(){self.availability=status;self.scan_pending=false;}
-  let focused=ctx.input(|i|i.focused);
-  if focused&&!self.was_focused{self.refresh_apps();}
-  if focused&&matches!(self.page,Page::Apps|Page::Detail)&&self.last_scan.elapsed()>Duration::from_secs(15){self.refresh_apps();}
-  self.was_focused=focused;
-  let results:Vec<_>=self.install_rx.try_iter().collect();for(n,result)in results{
-   self.installing=None;let msg=match result{Ok(())=>format!("{} installation completed; checking registration.",APPS[n]),Err(e)=>e};
-   self.install_result[n]=Some(msg.clone());self.notify(msg);self.refresh_apps();
-  }
   let elapsed=self.started.elapsed().as_secs_f32();
   if elapsed<1.3{ctx.request_repaint();egui::CentralPanel::default().frame(egui::Frame::new().fill(living::INK)).show(ctx,|ui|{design::logo(ui.painter(),ui.max_rect().center(),1.,(elapsed*2.5).min(1.));});return;}
   let keys=ctx.input(|i|[i.key_pressed(egui::Key::ArrowRight),i.key_pressed(egui::Key::ArrowLeft),i.key_pressed(egui::Key::ArrowUp),i.key_pressed(egui::Key::ArrowDown),i.key_pressed(egui::Key::Escape),i.key_pressed(egui::Key::Enter),i.modifiers.ctrl&&i.key_pressed(egui::Key::Q)]);
-  if keys[0]{self.move_focus(1,0);}if keys[1]{self.move_focus(-1,0);}if keys[2]{self.move_focus(0,-1);}if keys[3]{self.move_focus(0,1);}if keys[4]{self.back();}if keys[5]{self.activate(ctx);}if keys[6]{ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
+  if self.session.is_none(){if keys[0]{self.move_focus(1,0);}if keys[1]{self.move_focus(-1,0);}if keys[2]{self.move_focus(0,-1);}if keys[3]{self.move_focus(0,1);}if keys[4]{self.back();}if keys[5]{self.activate(ctx);}if keys[6]{ctx.send_viewport_cmd(egui::ViewportCommand::Close);}}else if keys[4]{self.close_session();self.go_home();}
   if let Some(n)=self.pending_service.take(){
    let r=Self::session_bounds(ctx.input(|i|i.screen_rect()));
    match runtime::Session::open(frame,n,r,ctx.pixels_per_point()){Ok(session)=>self.session=Some(session),Err(e)=>{self.detail(n);self.notify(e);}}

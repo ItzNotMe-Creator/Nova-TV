@@ -8,7 +8,7 @@ $source = (Resolve-Path target/release/novatv.exe).Path
 $script:password = ConvertTo-SecureString ('Qa9!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
 function Read-Host {
     param([string]$Prompt,[switch]$AsSecureString)
-    if ($AsSecureString) { return $script:password.Copy() }
+    if ($AsSecureString) { return (ConvertTo-SecureString ('Qa9!' + [guid]::NewGuid().ToString('N')) -AsPlainText -Force) }
     if ($Prompt -like 'Type CREATE TV*') { return 'CREATE TV' }
     if ($Prompt -like 'Type INSTALL*') { return 'INSTALL' }
     throw "Unexpected installer prompt: $Prompt"

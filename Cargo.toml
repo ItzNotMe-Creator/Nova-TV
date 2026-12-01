@@ -18,3 +18,6 @@ url = "2.5"
 
 [target.'cfg(windows)'.dependencies]
 wry = { version = "=0.50.5", default-features = false, features = ["os-webview", "fullscreen"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+raw-window-handle = "0.6"

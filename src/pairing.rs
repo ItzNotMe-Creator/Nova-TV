@@ -28,7 +28,10 @@ fn session(mut stream:TcpStream,key:&[u8;32],stop:&AtomicBool,tx:&SyncSender<Com
  seq=seq.checked_add(1).ok_or_else(||io::Error::other("sequence exhausted"))?;
  if window.elapsed()>=Duration::from_secs(1){window=Instant::now();count=0;}
  count+=1;if count>120{break;}
- if cmd=="ping"{continue;}
+ if cmd=="ping"{
+ let mut mac=Signature::new_from_slice(key).map_err(|_|io::Error::other("key"))?;
+ mac.update(format!("{nonce}:{}:ack",seq-1).as_bytes());writeln!(stream,"ACK {} {}",seq-1,hex::encode(mac.finalize().into_bytes()))?;continue;
+ }
  if let Some(command)=remote::parse(cmd){if tx.try_send(command).is_err(){break;}}
  }
  Ok(())

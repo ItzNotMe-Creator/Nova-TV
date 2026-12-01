@@ -3,7 +3,7 @@ name = "novatv"
 version = "0.4.0"
 edition = "2021"
 [dependencies]
-eframe = "0.31"
+eframe = { version = "0.31", features = ["wgpu"] }
 getrandom = "0.2"
 hmac = "0.12"
 sha2 = "0.10"

@@ -18,6 +18,7 @@ fn verify(key:&[u8],nonce:&str,seq:u64,cmd:&str,tag:&str)->bool{
  mac.update(format!("{nonce}:{seq}:{cmd}").as_bytes());mac.verify_slice(&bytes).is_ok()
 }
 fn session(mut stream:TcpStream,key:&[u8;32],stop:&AtomicBool,tx:&SyncSender<Command>)->io::Result<()>{
+ stream.set_nodelay(true)?;
  stream.set_read_timeout(Some(Duration::from_millis(250)))?;stream.set_write_timeout(Some(Duration::from_secs(2)))?;
  let nonce=hex::encode(random()?);writeln!(stream,"NOVA1 {nonce}")?;
  let mut seq=0u64;let mut window=Instant::now();let mut count=0;

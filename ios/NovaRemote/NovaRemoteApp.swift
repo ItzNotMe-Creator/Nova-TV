@@ -36,7 +36,9 @@ import AVFoundation
         guard !address.isEmpty else { status = "Enter the TV's local IP address"; return }
         key = SymmetricKey(data: decoded)
         let id = generation
-        let c = NWConnection(host: NWEndpoint.Host(address), port: NWEndpoint.Port(rawValue: 47821)!, using: .tcp)
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let c = NWConnection(host: NWEndpoint.Host(address), port: NWEndpoint.Port(rawValue: 47821)!, using: NWParameters(tls: nil, tcp: tcp))
         connection = c
         status = "Connecting…"
         c.stateUpdateHandler = { [weak self] state in

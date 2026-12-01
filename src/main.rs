@@ -45,8 +45,9 @@ impl Tv{
    if dy!=0{self.row=(self.row as isize+dy).clamp(0,3) as usize;self.col=self.col.min(self.count()-1);}
    self.col=(self.col as isize+dx).clamp(0,self.count() as isize-1) as usize;
   }else if self.page==1{
-   if dy!=0{self.store_action=dy>0;}
-   self.col=(self.col as isize+dx).clamp(0,9) as usize;
+   if dy>0{if self.col<5&&!self.store_action{self.col+=5;}else{self.store_action=true;}}
+   if dy<0{if self.store_action{self.store_action=false;}else if self.col>=5{self.col-=5;}}
+   if !self.store_action{self.col=(self.col as isize+dx).clamp(0,9) as usize;}
   }else{
    self.col=(self.col as isize+dx+dy*4).clamp(0,self.count() as isize-1) as usize;
   }
@@ -174,14 +175,14 @@ impl eframe::App for Tv{
   let launches:Vec<_>=self.launch_rx.try_iter().collect();for (n,result) in launches{match result{Ok(())=>{self.recent.retain(|i|*i!=n);self.recent.insert(0,n);self.recent.truncate(5);self.message=format!("Launch requested for {}",APPS[n].0);},Err(e)=>self.message=e}}
   let elapsed=self.started.elapsed().as_secs_f32();
   if elapsed<1.6{ctx.request_repaint();egui::CentralPanel::default().frame(egui::Frame::new().fill(design::BG)).show(ctx,|ui|{design::logo(ui.painter(),ui.max_rect().center(),1.,(elapsed*2.).min(1.));});return;}
-  ctx.input(|i|{
-   if i.key_pressed(egui::Key::ArrowRight){self.move_focus(1,0);}
-   if i.key_pressed(egui::Key::ArrowLeft){self.move_focus(-1,0);}
-   if i.key_pressed(egui::Key::ArrowUp){self.move_focus(0,-1);}
-   if i.key_pressed(egui::Key::ArrowDown){self.move_focus(0,1);}
-   if i.key_pressed(egui::Key::Escape){self.go_home();}
-   if i.key_pressed(egui::Key::Enter){self.activate(ctx);}
-  });
+  let keys=ctx.input(|i|[
+   i.key_pressed(egui::Key::ArrowRight),i.key_pressed(egui::Key::ArrowLeft),
+   i.key_pressed(egui::Key::ArrowUp),i.key_pressed(egui::Key::ArrowDown),
+   i.key_pressed(egui::Key::Escape),i.key_pressed(egui::Key::Enter)
+  ]);
+  if keys[0]{self.move_focus(1,0);}if keys[1]{self.move_focus(-1,0);}
+  if keys[2]{self.move_focus(0,-1);}if keys[3]{self.move_focus(0,1);}
+  if keys[4]{self.go_home();}if keys[5]{self.activate(ctx);}
   egui::CentralPanel::default().frame(egui::Frame::new().fill(design::BG).inner_margin(20)).show(ctx,|ui|{
    let w=ui.available_width();let h=ui.available_height();
    egui::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
@@ -194,4 +195,11 @@ impl eframe::App for Tv{
 fn main()->eframe::Result{
  platform::keep_awake();
  eframe::run_native("NovaTV OS",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_fullscreen(true),..Default::default()},Box::new(|_|Ok(Box::new(Tv::default()))))
+}
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ #[test]fn navigation_skips_removed_shortcuts(){let mut tv=Tv::default();tv.installed=[false;11];tv.installed[0]=true;tv.installed[4]=true;tv.move_focus(1,0);assert_eq!(tv.home_ids()[tv.col],4);}
+ #[test]fn catalog_grid(){let mut tv=Tv::default();tv.open_page(1);tv.move_focus(0,1);assert_eq!(tv.col,5);tv.move_focus(0,1);assert!(tv.store_action);tv.move_focus(0,-1);assert!(!tv.store_action);}
 }

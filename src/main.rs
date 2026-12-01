@@ -1,11 +1,12 @@
 mod platform;
+mod overlay;
 mod apps;
 mod pairing;
 mod remote;
 use eframe::egui::{self, Color32, RichText, Stroke};
 const APPS: [(&str,[u8;3]);8] = [("Apps",[49,52,61]),("DELTA TV",[0,112,215]),("Twitch",[100,35,210]),("YouTube",[238,238,238]),("Netflix",[25,25,25]),("Disney+",[12,50,91]),("Prime Video",[0,88,150]),("Spotify",[20,150,76])];
-struct Tv { page: usize, focus: usize, message: String, started: std::time::Instant, installed: [bool;8], pairing: Option<pairing::Pairing> }
-impl Default for Tv {fn default()->Self {Self{page:0,focus:0,message:String::new(),started:std::time::Instant::now(),installed:load_apps(),pairing:None}}}
+struct Tv { page: usize, focus: usize, message: String, started: std::time::Instant, installed: [bool;8], pairing: Option<pairing::Pairing>, overlay: Option<overlay::Overlay> }
+impl Default for Tv {fn default()->Self {Self{page:0,focus:0,message:String::new(),started:std::time::Instant::now(),installed:load_apps(),pairing:None,overlay:None}}}
 fn prefs_path()->std::path::PathBuf {std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("NovaTV").join("apps.txt")}
 fn load_apps()->[bool;8]{let mut result=[true,true,true,true,true,false,false,false];if let Ok(s)=std::fs::read_to_string(prefs_path()){if s.len()==8 && s.bytes().all(|b|b==b'0'||b==b'1'){for(i,b)in s.bytes().enumerate(){result[i]=b==b'1';}}}result[0]=true;result}
 fn save_apps(a:&[bool;8])->std::io::Result<()> {let p=prefs_path();if let Some(parent)=p.parent(){std::fs::create_dir_all(parent)?;}std::fs::write(p,a.iter().map(|b|if *b{'1'}else{'0'}).collect::<String>())}
@@ -42,7 +43,7 @@ impl eframe::App for Tv {
  }
  ui.add_space(16.);
  if self.page==2{ui.heading("Settings");
- ui.separator();ui.heading("iPhone remote");ui.label("Enable only on a trusted private network. Enter your PC IPv4 address and the session key in the remote.");
+ ui.separator();ui.heading("Magic Pointer");if ui.checkbox(&mut (self.overlay.is_some()),"Pointer halo preview").changed() {if self.overlay.is_some(){self.overlay=None;}else{match overlay::Overlay::start(){Ok(o)=>self.overlay=Some(o),Err(e)=>self.message=e}}}ui.label("Halo disappears when idle. Protected or exclusive fullscreen apps may hide it.");ui.separator();ui.heading("iPhone remote");ui.label("Enable only on a trusted private network. Enter your PC IPv4 address and the session key in the remote.");
  if let Some(pair)=&self.pairing{ui.label("TCP port 47821");ui.label(egui::RichText::new(&pair.key).monospace());if ui.button("Disconnect and revoke key").clicked(){self.pairing=None;}}else if ui.button("Enable remote and generate key").clicked(){match pairing::start(){Ok(p)=>self.pairing=Some(p),Err(e)=>self.message=format!("Remote unavailable: {e}")};}
  ui.separator();ui.label("Windows media controls — device testing pending.");
  ui.horizontal(|ui|{for (label,cmd) in [("Volume -",remote::Command::VolumeDown),("Volume +",remote::Command::VolumeUp),("Mute",remote::Command::Mute),("Screen off",remote::Command::Screen)]{if ui.button(label).clicked(){if !platform::apply(&cmd){self.message="Control unavailable on this platform".into();}}}});if ui.button("Return home").clicked(){self.page=0;}}

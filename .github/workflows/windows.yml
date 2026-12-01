@@ -71,3 +71,14 @@ jobs:
           name: NovaTV-Preview-Setup
           path: dist/NovaTV-Preview-Setup.exe
           if-no-files-found: error
+      - name: Package separate TV account setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc installer/NovaTV-TVAccount.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaTV-TVAccount-Setup
+          path: dist/NovaTV-TVAccount-Setup.exe
+          if-no-files-found: error

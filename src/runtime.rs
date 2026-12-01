@@ -24,6 +24,11 @@ pub fn allowed(n:usize,uri:&str)->bool{
  s.domains.iter().any(|d|host==*d||host.strip_suffix(d).is_some_and(|prefix|prefix.ends_with('.')))
 }
 fn data_dir()->PathBuf{std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("NovaTV")}
+pub fn prepare_tv_account()->Result<(),String>{
+ let path=data_dir().join("modules-v1.txt");
+ if !path.exists(){save_modules(&[true;11])?;}
+ Ok(())
+}
 pub fn load_modules()->[bool;11]{
  let mut a=[false;11];a[0]=true;
  if let Ok(s)=std::fs::read_to_string(data_dir().join("modules-v1.txt")){

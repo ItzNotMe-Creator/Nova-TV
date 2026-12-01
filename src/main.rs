@@ -1,3 +1,4 @@
+mod platform;
 mod remote;
 use eframe::egui::{self, Color32, RichText, Stroke};
 const APPS: [(&str,[u8;3]);8] = [("Apps",[49,52,61]),("DELTA TV",[0,112,215]),("Twitch",[100,35,210]),("YouTube",[238,238,238]),("Netflix",[25,25,25]),("Disney+",[12,50,91]),("Prime Video",[0,88,150]),("Spotify",[20,150,76])];
@@ -29,7 +30,8 @@ impl eframe::App for Tv {
  ui.horizontal(|ui|{for (name,c) in [("Sport",[85,135,20]),("Games",[66,66,190]),("Gallery",[200,42,65]),("Music",[140,45,185]),("Home office",[0,125,155])]{if ui.add_sized([(w-40.)/5.,48.],egui::Button::new(RichText::new(name).size(18.)).fill(Color32::from_rgb(c[0],c[1],c[2]))).clicked(){self.message=format!("{name}: category preview");}}});
  }
  ui.add_space(16.);
- if self.page==2{ui.heading("Settings");ui.label("Preview mode. System settings are not yet connected.");if ui.button("Return home").clicked(){self.page=0;}}
+ if self.page==2{ui.heading("Settings");ui.label("Windows media controls — device testing pending.");
+ ui.horizontal(|ui|{for (label,cmd) in [("Volume -",remote::Command::VolumeDown),("Volume +",remote::Command::VolumeUp),("Mute",remote::Command::Mute),("Screen off",remote::Command::Screen)]{if ui.button(label).clicked(){if !platform::apply(&cmd){self.message="Control unavailable on this platform".into();}}}});if ui.button("Return home").clicked(){self.page=0;}}
  else {
  ui.heading(if self.page==1{"App catalog — compatibility pending"}else{"My apps"});
  ui.horizontal_wrapped(|ui|{for (n,(name,c)) in APPS.iter().enumerate(){

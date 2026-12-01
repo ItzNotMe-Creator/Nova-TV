@@ -4,6 +4,9 @@ on:
     paths:
       - 'src/**'
       - 'Cargo.toml'
+      - 'build.rs'
+      - 'assets/**'
+      - 'scripts/**'
       - 'installer/**'
       - '.github/workflows/windows.yml'
   push:
@@ -11,9 +14,15 @@ on:
     paths:
       - 'src/**'
       - 'Cargo.toml'
+      - 'build.rs'
+      - 'assets/**'
+      - 'scripts/**'
       - 'installer/**'
       - '.github/workflows/windows.yml'
   workflow_dispatch:
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -23,7 +32,21 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Fetch optional CC0 artwork
+        run: python scripts/fetch_artwork.py
       - run: cargo test
+      - name: Render actual dashboard geometry for visual review
+        run: cargo test preview::render_preview_artifacts -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaTV-UI-review
+          path: dist/ui-review/*.png
+          if-no-files-found: error
+      - name: Verify native embedded WebView2 child (required)
+        timeout-minutes: 3
+        env:
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --disable-gpu
+        run: cargo test runtime::windows_smoke::webview_child_smoke -- --ignored --nocapture
       - run: cargo build --release
       - name: Validate TV-account setup script syntax
         shell: pwsh
@@ -37,6 +60,17 @@ jobs:
           name: NovaTV-preview
           path: target/release/novatv.exe
           if-no-files-found: error
+      - name: Launch native dashboard and capture screenshot
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/smoke-ui.ps1
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('dist/NovaTV-home.png', 'dist/NovaTV-apps.png') != ''
+        with:
+          name: NovaTV-native-screenshot
+          path: |
+            dist/NovaTV-home.png
+            dist/NovaTV-apps.png
       - name: Package preview installer
         shell: pwsh
         run: |
@@ -48,4 +82,18 @@ jobs:
         with:
           name: NovaTV-Preview-Setup
           path: dist/NovaTV-Preview-Setup.exe
+          if-no-files-found: error
+      - name: Test real account creation after an old account was removed
+        shell: powershell
+        run: ./scripts/test-tv-account.ps1
+      - name: Package separate TV account setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc installer/NovaTV-TVAccount.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaTV-TVAccount-Setup
+          path: dist/NovaTV-TVAccount-Setup.exe
           if-no-files-found: error

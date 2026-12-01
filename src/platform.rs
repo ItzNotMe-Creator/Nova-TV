@@ -28,3 +28,12 @@ pub fn apply(_: &crate::remote::Command)->bool {false}
 
 #[cfg(windows)]pub fn wake_screen(){native::screen_on();}
 #[cfg(not(windows))]pub fn wake_screen(){}
+
+#[cfg(windows)]
+pub fn nova_foreground()->bool{
+ #[link(name="user32")]extern "system"{fn GetForegroundWindow()->isize;fn GetWindowThreadProcessId(hwnd:isize,pid:*mut u32)->u32;}
+ let mut pid=0u32;
+ unsafe{let hwnd=GetForegroundWindow();if hwnd==0{return false;}GetWindowThreadProcessId(hwnd,&mut pid);}
+ pid==std::process::id()
+}
+#[cfg(not(windows))]pub fn nova_foreground()->bool{false}

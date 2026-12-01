@@ -1,6 +1,6 @@
 [package]
 name = "novatv"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 [dependencies]
 eframe = "0.31"
@@ -10,3 +10,4 @@ sha2 = "0.10"
 hex = "0.4"
 chrono = "0.4"
 qrcode = { version = "0.14", default-features = false }
+egui_extras = { version = "0.31", default-features = false, features = ["svg"] }

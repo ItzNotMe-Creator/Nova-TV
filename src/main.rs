@@ -218,7 +218,7 @@ impl Tv{
   let service_ids=[4,1,2,7];
   let hero_index=if self.page==Page::Home&&self.row==1{self.col.min(3)}else{0};
   let top=r.top()+89.*s;
-  let hero_h=(r.height()*0.32).max(170.*s);
+  let hero_h=(r.height()*0.39).max(170.*s);
   let large=w*0.61;
   let hero=Rect::from_min_size(Pos2::new(r.left()+m,top),Vec2::new(large,hero_h));
   let title=if hero_index==0{self.videos.first().map(|v|living::truncate(&v.title,32)).unwrap_or_else(||"Movie night".into())}else{["","Live television","Watch live","Find your sound"][hero_index].into()};
@@ -245,14 +245,14 @@ impl Tv{
    let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(cell+gap),dy),Vec2::new(cell,dh));let id=ui.id().with(("dock",n));
    let res=living::app(ui,rr,id,n,APPS[n],self.page==Page::Home&&self.selected(2,col),None,s);self.click(ui,&res,2,col,ctx);
   }
-  let ey=dy+dh+43.*s;let eh=(r.bottom()-34.*s-ey).max(52.*s);let ew=(w-gap*2.)/3.;
+  let ey=dy+dh+43.*s;let eh=(r.bottom()-34.*s-ey).clamp(52.*s,100.*s);let ew=(w-gap*2.)/3.;
   living::text(ui,Pos2::new(r.left()+m,ey-9.*s),Align2::LEFT_BOTTOM,"Explore NovaTV",19.*s,true,living::WHITE);
   let library_count=format!("{} local videos",self.videos.len());
   let items=[("Your library",library_count.as_str(),"▸"),("App collection","Browse and manage apps","▦"),("Quick settings","Sound, screen and remote","⚙")];
   for (i,(label,value,glyph)) in items.into_iter().enumerate(){
    let rr=Rect::from_min_size(Pos2::new(r.left()+m+i as f32*(ew+gap),ey),Vec2::new(ew,eh));
    let id=ui.id().with(("explore",i));
-   let res=living::quick_tile(ui,rr,id,label,value,glyph,self.page==Page::Home&&self.selected(3,i),s);
+   let res=living::shortcut(ui,rr,id,label,value,glyph,self.page==Page::Home&&self.selected(3,i),s);
    self.click(ui,&res,3,i,ctx);
   }
  }

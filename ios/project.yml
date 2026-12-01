@@ -20,3 +20,4 @@ targets:
         UILaunchScreen: {}
         NSLocalNetworkUsageDescription: Connect to your NovaTV computer over your private Wi-Fi network.
         NSMotionUsageDescription: Move the NovaTV Magic Pointer by moving your iPhone.
+        NSCameraUsageDescription: Scan the one-time pairing QR code displayed on your NovaTV computer.

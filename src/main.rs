@@ -12,7 +12,7 @@ const APPS:[(&str,[u8;3]);11]=[
  ("Apps",[45,46,57]),("DELTA TV",[0,112,215]),("Twitch",[100,35,210]),("YouTube",[238,238,238]),("Netflix",[240,240,240]),("Disney+",[12,50,91]),("Prime Video",[0,88,150]),("Spotify",[20,150,76]),("Pathé Thuis",[242,193,35]),("Videoland",[220,12,53]),("Apple TV",[30,30,35])];
 const CATS:[(&str,[u8;3]);5]=[("Sport",[70,135,12]),("Games",[66,66,190]),("Gallery+",[204,35,65]),("Music",[140,45,185]),("Home office",[0,125,155])];
 const NAV:[&str;4]=["Home","Apps","Setup","Exit"];
-const SETTINGS:[&str;8]=["Magic Pointer","Pair remote","Volume −","Volume +","Mute","Screen off","Home","Exit"];
+const SETTINGS:[&str;8]=["Magic Pointer","Pair remote","Volume −","Volume +","Mute","Screen power","Home","Exit"];
 fn prefs()->PathBuf{std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("NovaTV").join("apps.txt")}
 fn load()->[bool;11]{
  let mut a=[true;11];if let Ok(s)=std::fs::read_to_string(prefs()){if (s.len()==8||s.len()==11)&&s.bytes().all(|b|b==b'0'||b==b'1'){for(i,b)in s.bytes().enumerate(){a[i]=b==b'1';}}}a[0]=true;a
@@ -22,12 +22,12 @@ fn save(a:&[bool;11])->std::io::Result<()>{
  std::fs::write(path,a.iter().map(|b|if *b{'1'}else{'0'}).collect::<String>())
 }
 struct Tv{
- page:usize,row:usize,col:usize,cat:usize,store_action:bool,message:String,started:Instant,
+ page:usize,row:usize,col:usize,cat:usize,store_action:bool,screen_dark:bool,message:String,started:Instant,
  installed:[bool;11],recent:Vec<usize>,pairing:Option<pairing::Pairing>,overlay:Option<overlay::Overlay>,
  launch_tx:mpsc::Sender<(usize,Result<(),String>)>,launch_rx:mpsc::Receiver<(usize,Result<(),String>)>
 }
 impl Default for Tv{
- fn default()->Self{let(tx,rx)=mpsc::channel();Self{page:0,row:2,col:0,cat:0,store_action:false,message:String::new(),started:Instant::now(),installed:load(),recent:Vec::new(),pairing:None,overlay:None,launch_tx:tx,launch_rx:rx}}
+ fn default()->Self{let(tx,rx)=mpsc::channel();Self{page:0,row:2,col:0,cat:0,store_action:false,screen_dark:false,message:String::new(),started:Instant::now(),installed:load(),recent:Vec::new(),pairing:None,overlay:None,launch_tx:tx,launch_rx:rx}}
 }
 impl Tv{
  fn home_ids(&self)->Vec<usize>{self.installed.iter().enumerate().filter_map(|(i,b)|b.then_some(i)).collect()}
@@ -66,7 +66,7 @@ impl Tv{
   match n{
    0=>if self.overlay.is_some(){self.overlay=None}else{match overlay::Overlay::start(){Ok(o)=>self.overlay=Some(o),Err(e)=>self.message=e}},
    1=>if self.pairing.is_some(){self.pairing=None}else{match pairing::start(){Ok(p)=>self.pairing=Some(p),Err(e)=>self.message=format!("Pairing unavailable: {e}")}},
-   2=>{platform::apply(&Command::VolumeDown);},3=>{platform::apply(&Command::VolumeUp);},4=>{platform::apply(&Command::Mute);},5=>{platform::apply(&Command::Screen);},
+   2=>{platform::apply(&Command::VolumeDown);},3=>{platform::apply(&Command::VolumeUp);},4=>{platform::apply(&Command::Mute);},5=>self.toggle_screen(),
    6=>self.go_home(),7=>ctx.send_viewport_cmd(egui::ViewportCommand::Close),_=>{}
   }
  }
@@ -78,7 +78,10 @@ impl Tv{
    3=>{if let Some(n)=self.category_ids().get(self.col).copied(){self.launch(n)}},_=>{}
   }
  }
+ fn toggle_screen(&mut self){if self.screen_dark{platform::wake_screen();self.screen_dark=false;}else if platform::apply(&Command::Screen){self.screen_dark=true;}}
  fn command(&mut self,c:Command,ctx:&egui::Context){
+  if matches!(c,Command::Screen){self.toggle_screen();return;}
+  if self.screen_dark{platform::wake_screen();self.screen_dark=false;}
   if matches!(c,Command::Home){self.go_home();ctx.send_viewport_cmd(egui::ViewportCommand::Focus);return;}
   if !ctx.input(|i|i.focused){platform::apply(&c);return;}
   match c{Command::Back=>self.go_home(),Command::Up=>self.move_focus(0,-1),Command::Down=>self.move_focus(0,1),Command::Left=>self.move_focus(-1,0),Command::Right=>self.move_focus(1,0),Command::Select=>self.activate(ctx),other=>{platform::apply(&other);}}

@@ -1,0 +1,22 @@
+name: NovaRemote
+options:
+  bundleIdPrefix: com.novatv
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  NovaRemote:
+    type: application
+    platform: iOS
+    sources: [NovaRemote]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.novatv.remote
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: NO
+    info:
+      path: NovaRemote/Info.plist
+      properties:
+        CFBundleDisplayName: NovaTV Remote
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Connect to your NovaTV computer over your private Wi-Fi network.
+        NSMotionUsageDescription: Move the NovaTV Magic Pointer by moving your iPhone.

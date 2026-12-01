@@ -1,6 +1,13 @@
 name: Windows preview
 on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'Cargo.toml'
+      - 'installer/**'
+      - '.github/workflows/windows.yml'
   push:
+    branches: [main]
     paths:
       - 'src/**'
       - 'Cargo.toml'
@@ -18,6 +25,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
       - run: cargo build --release
+      - name: Validate TV-account setup script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path installer/Setup-TVAccount.ps1).Path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | Format-List; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaTV-preview
+          path: target/release/novatv.exe
+          if-no-files-found: error
       - name: Package preview installer
         shell: pwsh
         run: |
@@ -25,11 +44,6 @@ jobs:
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
           & $iscc installer/NovaTV.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NovaTV-preview
-          path: target/release/novatv.exe
-          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: NovaTV-Preview-Setup

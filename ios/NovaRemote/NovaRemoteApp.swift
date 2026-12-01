@@ -67,11 +67,23 @@ import UIKit
                     self.pending.removeSubrange(...end)
                     if self.nonce.isEmpty && line.hasPrefix("NOVA1 ") && line.count == 70 {
                         self.nonce = String(line.dropFirst(6))
-                        self.ready = true
-                        self.status = "Connected · awaiting command verification"
+                        self.status = "Verifying TV"
                         self.send("ping", haptic: false)
-                        self.heartbeat = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
-                            Task { @MainActor in self?.send("ping", haptic: false) }
+                    } else if line.hasPrefix("ACK "), let key = self.key {
+                        let parts = line.split(separator: " ")
+                        guard parts.count == 3, let acknowledged = UInt64(parts[1]), acknowledged < self.sequence else {
+                            self.disconnect(); self.status = "Invalid TV acknowledgement"; return
+                        }
+                        let payload = Data("\(self.nonce):\(acknowledged):ack".utf8)
+                        let expected = HMAC<SHA256>.authenticationCode(for: payload, using: key).map { String(format: "%02x", $0) }.joined()
+                        guard expected == String(parts[2]), self.ready || acknowledged == 0 else {
+                            self.disconnect(); self.status = "Pairing key rejected"; return
+                        }
+                        if !self.ready {
+                            self.ready = true; self.status = "Connected · authenticated"
+                            self.heartbeat = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
+                                Task { @MainActor in self?.send("ping", haptic: false) }
+                            }
                         }
                     } else { self.disconnect(); self.status = "Unexpected server response"; return }
                 }
@@ -81,7 +93,7 @@ import UIKit
     }
 
     func send(_ command: String, haptic: Bool = true) {
-        guard ready, let key, let connection else { return }
+        guard (ready || command == "ping"), !nonce.isEmpty, let key, let connection else { return }
         let id = generation
         let bytes = Data("\(nonce):\(sequence):\(command)".utf8)
         let signature = HMAC<SHA256>.authenticationCode(for: bytes, using: key).map { String(format: "%02x", $0) }.joined()

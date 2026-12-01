@@ -140,3 +140,5 @@ try {
     foreach ($old in $disabledOld) { Enable-ScheduledTask -TaskName $old.TaskName -TaskPath '\' -ErrorAction SilentlyContinue | Out-Null }
     throw
 } finally { $password.Dispose() }
+
+exit 0

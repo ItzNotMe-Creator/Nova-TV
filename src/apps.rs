@@ -40,19 +40,34 @@ pub fn launch(name:&str)->Result<(),String>{
 }
 #[cfg(not(windows))]
 pub fn launch(_: &str)->Result<(),String>{Err("Windows app launch is unavailable on this platform".into())}
+pub fn install_id(name:&str)->Option<&'static str>{
+ match name{"Spotify"=>Some("9NCBCSZSJRSB"),"Apple TV"=>Some("9NM4T8B9JQZ1"),_=>None}
+}
 #[cfg(windows)]
-pub fn store(name:&str)->Result<(),String>{
- use std::process::Command;
- if let Some(id)=match name{"Spotify"=>Some("9NCBCSZSJRSB"),"Apple TV"=>Some("9NM4T8B9JQZ1"),_=>None}{return Command::new("explorer.exe").arg(format!("ms-windows-store://pdp/?productid={id}")).spawn().map(|_|()).map_err(|e|e.to_string());}
- if matches!(name,"YouTube"|"DELTA TV"|"Twitch"){return Err(format!("No verified native Windows TV app for {name}. NovaTV will not install unofficial lookalikes."));}
- let query=match name{
- "Netflix"=>"Netflix","YouTube"=>"YouTube","DELTA TV"=>"DELTA%20TV","Twitch"=>"Twitch","Disney+"=>"Disney%2B","Prime Video"=>"Prime%20Video","Spotify"=>"Spotify","Pathé Thuis"=>"Path%C3%A9%20Thuis","Videoland"=>"Videoland","Apple TV"=>"Apple%20TV",_=>return Err("Unknown app".into())};
- Command::new("explorer.exe").arg(format!("ms-windows-store://search/?query={query}")).spawn().map(|_|()).map_err(|e|e.to_string())
+pub fn install(name:&str)->Result<(),String>{
+ use std::{os::windows::process::CommandExt,process::{Command,Stdio},time::{Duration,Instant}};
+ let id=install_id(name).ok_or_else(||format!("{name}: no verified direct installer configured."))?;
+ let dir=std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from).ok_or("Local application data unavailable")?.join("NovaTV");
+ std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;
+ let log=dir.join(format!("install-{id}.log"));
+ let stdout=std::fs::File::create(&log).map_err(|e|e.to_string())?;
+ let stderr=stdout.try_clone().map_err(|e|e.to_string())?;
+ let mut child=Command::new("winget.exe").args(["install","--id",id,"--exact","--source","msstore","--silent","--disable-interactivity","--accept-source-agreements","--accept-package-agreements"]).stdin(Stdio::null()).stdout(Stdio::from(stdout)).stderr(Stdio::from(stderr)).creation_flags(0x08000000).spawn().map_err(|e|format!("Cannot start Windows App Installer: {e}"))?;
+ let started=Instant::now();
+ loop{
+  match child.try_wait().map_err(|e|e.to_string())?{
+   Some(status) if status.success()=>return Ok(()),
+   Some(status)=>return Err(format!("Installation failed ({status}). Details: {}",log.display())),
+   None if started.elapsed()>Duration::from_secs(900)=>{let _=child.kill();let _=child.wait();return Err(format!("Installation timed out. Check {}",log.display()));},
+   None=>std::thread::sleep(Duration::from_millis(300)),
+  }
+ }
 }
 #[cfg(not(windows))]
-pub fn store(_: &str)->Result<(),String>{Err("Microsoft Store is available only on Windows".into())}
+pub fn install(_: &str)->Result<(),String>{Err("Direct installation is available only on Windows".into())}
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn approved_install_ids(){assert_eq!(install_id("Spotify"),Some("9NCBCSZSJRSB"));assert_eq!(install_id("YouTube"),None);assert_eq!(install_id("arbitrary"),None);}
  #[test]fn no_web_fallback(){let data=vec![("YouTube".into(),"Chrome._crx_123".into())];assert_eq!(classify("YouTube",&data).0,Availability::BrowserShortcut);}
  #[test]fn registration(){let data=vec![("Spotify Music".into(),"SpotifyAB.SpotifyMusic!App".into())];assert_eq!(classify("Spotify",&data).0,Availability::Available);assert_eq!(classify("Netflix",&data).0,Availability::Missing);}
 }

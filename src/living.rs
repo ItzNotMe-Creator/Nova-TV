@@ -11,10 +11,7 @@ pub fn gradient(ui:&Ui,r:Rect,tl:Color32,tr:Color32,bl:Color32,br:Color32){
  m.add_triangle(0,1,2);m.add_triangle(2,1,3);ui.painter().add(egui::Shape::mesh(m));
 }
 pub fn background(ui:&Ui,r:Rect){
- // Dark, cool ambient colors instead of a giant branded billboard.
- gradient(ui,r,Color32::from_rgb(24,43,60),Color32::from_rgb(19,31,45),Color32::from_rgb(8,12,19),Color32::from_rgb(8,15,20));
- let top=Rect::from_min_max(r.min,Pos2::new(r.right(),r.top()+r.height()*0.66));
- gradient(ui,top,c(28,66,79,70),c(37,61,83,70),Color32::TRANSPARENT,Color32::TRANSPARENT);
+ gradient(ui,r,Color32::from_rgb(25,27,34),Color32::from_rgb(21,22,28),Color32::from_rgb(10,11,15),Color32::from_rgb(10,11,15));
 }
 fn response(ui:&mut Ui,r:Rect,id:egui::Id)->Response{ui.interact(r,id,Sense::click())}
 fn focus_shape(ui:&Ui,r:Rect,selected:bool,id:egui::Id,amount:f32)->Rect{
@@ -35,7 +32,7 @@ macro_rules! art{($ui:expr,$name:literal,$r:expr)=>{svg($ui,concat!("bytes://nov
 pub fn nav(ui:&mut Ui,r:Rect,id:egui::Id,label:&str,active:bool,selected:bool,s:f32)->Response{
  let resp=response(ui,r,id);
  let p=ui.painter();
- if active||selected||resp.hovered(){p.rect_filled(r,22.,if active{c(235,243,250,230)}else{c(255,255,255,22)});}
+ if active||selected||resp.hovered(){p.rect_filled(r,22.,if active{c(245,245,248,238)}else{c(255,255,255,20)});}
  text(ui,r.center(),Align2::CENTER_CENTER,label,16.*s,true,if active{Color32::from_rgb(18,26,34)}else{WHITE});
  if selected&&!active{ring(ui,r,true,22.);}
  resp
@@ -43,7 +40,7 @@ pub fn nav(ui:&mut Ui,r:Rect,id:egui::Id,label:&str,active:bool,selected:bool,s:
 pub fn button(ui:&mut Ui,r:Rect,id:egui::Id,label:&str,selected:bool,primary:bool,s:f32)->Response{
  let resp=response(ui,r,id);
  let rr=focus_shape(ui,r,selected,id.with("anim"),1.8*s);
- let fill=if primary{Color32::from_rgb(226,240,246)}else{c(228,241,255,19)};
+ let fill=if primary{Color32::from_rgb(240,240,243)}else{c(255,255,255,14)};
  ui.painter().rect_filled(rr,12.,fill);
  if !primary{ui.painter().rect_stroke(rr,12.,Stroke::new(1_f32,c(238,247,255,27)),StrokeKind::Inside);}
  text(ui,rr.center(),Align2::CENTER_CENTER,label,17.*s,true,if primary{INK}else{WHITE});
@@ -51,8 +48,8 @@ pub fn button(ui:&mut Ui,r:Rect,id:egui::Id,label:&str,selected:bool,primary:boo
 }
 pub fn panel(ui:&Ui,r:Rect){
  ui.painter().rect_filled(r.translate(Vec2::new(0.,5.)),23.,c(0,0,0,55));
- ui.painter().rect_filled(r,23.,c(15,24,36,212));
- ui.painter().rect_stroke(r,23.,Stroke::new(1_f32,c(209,232,248,38)),StrokeKind::Inside);
+ ui.painter().rect_filled(r,23.,c(29,30,36,230));
+ ui.painter().rect_stroke(r,23.,Stroke::new(1_f32,c(255,255,255,21)),StrokeKind::Inside);
 }
 pub struct Art{images:[Option<egui::TextureHandle>;4]}
 impl Art{
@@ -78,6 +75,35 @@ impl Art{
    match index{0=>art!(ui,"cover-cinema",r),1=>art!(ui,"cover-live",r),2=>art!(ui,"cover-gaming",r),_=>art!(ui,"cover-listen",r)}
   }
  }
+}
+pub fn hero(ui:&mut Ui,r:Rect,id:egui::Id,artwork:&Art,index:usize,title:&str,sub:&str,s:f32)->Response{
+ let resp=response(ui,r,id);
+ let p=ui.painter();
+ p.rect_filled(r,20.,Color32::from_rgb(20,21,26));
+ artwork.paint(ui,r,index);
+ let left=Rect::from_min_max(r.min,Pos2::new(r.left()+r.width()*0.72,r.bottom()));
+ gradient(ui,left,c(5,6,9,242),c(5,6,9,0),c(5,6,9,248),c(5,6,9,0));
+ let bottom=Rect::from_min_max(Pos2::new(r.left(),r.top()+r.height()*0.52),r.max);
+ gradient(ui,bottom,Color32::TRANSPARENT,Color32::TRANSPARENT,c(5,6,9,165),c(5,6,9,132));
+ let x=r.left()+34.*s;let y=r.bottom()-44.*s;
+ let clip=p.with_clip_rect(r.shrink(8.));
+ clip.text(Pos2::new(x,y-106.*s),Align2::LEFT_BOTTOM,"NOVA  /  DISCOVER",font(12.*s,true),Color32::from_gray(215));
+ clip.text(Pos2::new(x,y-52.*s),Align2::LEFT_BOTTOM,title,font(43.*s,true),WHITE);
+ clip.text(Pos2::new(x,y-24.*s),Align2::LEFT_BOTTOM,sub,font(17.*s,false),Color32::from_gray(220));
+ let pill=Rect::from_min_size(Pos2::new(x,y-8.*s),Vec2::new(108.*s,34.*s));
+ p.rect_filled(pill,17.,Color32::from_rgb(245,245,248));
+ p.text(pill.center(),Align2::CENTER_CENTER,"Open  ›",font(14.*s,true),INK);
+ p.rect_stroke(r,15.,Stroke::new(1_f32,c(255,255,255,26)),StrokeKind::Inside);
+ resp
+}
+pub fn category(ui:&mut Ui,r:Rect,id:egui::Id,n:usize,label:&str,selected:bool,s:f32)->Response{
+ let resp=response(ui,r,id);let rr=focus_shape(ui,r,selected,id.with("category-focus"),2.*s);
+ let p=ui.painter();
+ p.rect_filled(rr,12.,if selected{Color32::from_rgb(61,62,70)}else{Color32::from_rgb(31,32,39)});
+ let ir=Rect::from_center_size(Pos2::new(rr.left()+34.*s,rr.center().y),Vec2::splat(27.*s));
+ match n{4=>art!(ui,"film",ir),1=>art!(ui,"live",ir),2=>art!(ui,"games",ir),_=>art!(ui,"music",ir)}
+ text(ui,Pos2::new(rr.left()+60.*s,rr.center().y),Align2::LEFT_CENTER,label,17.*s,true,WHITE);
+ ring(ui,rr,selected,12.);resp
 }
 pub fn feature(ui:&mut Ui,r:Rect,id:egui::Id,artwork:&Art,index:usize,title:&str,sub:&str,selected:bool,s:f32)->Response{
  let resp=response(ui,r,id);
@@ -116,9 +142,9 @@ pub fn app(ui:&mut Ui,r:Rect,id:egui::Id,n:usize,label:&str,selected:bool,captio
  let resp=response(ui,r,id);
  let rr=focus_shape(ui,r,selected,id.with("anim"),3.5*s);
  let p=ui.painter();
- let color=match n{1=>Color32::from_rgb(15,92,130),2=>Color32::from_rgb(57,36,86),5=>Color32::from_rgb(20,41,70),6=>Color32::from_rgb(17,66,94),_=>Color32::from_rgb(14,20,29)};
+ let color=match n{1=>Color32::from_rgb(12,86,127),2=>Color32::from_rgb(85,44,163),5=>Color32::from_rgb(13,29,60),6=>Color32::from_rgb(18,55,78),7=>Color32::from_rgb(19,31,24),_=>Color32::from_rgb(25,26,31)};
  p.rect_filled(rr,12.,color);
- if selected{p.rect_filled(rr,12.,c(183,225,249,22));}
+ if selected{p.rect_filled(rr,12.,c(255,255,255,15));}
  let logo=Rect::from_center_size(rr.center()+Vec2::new(0.,if caption.is_some(){-7.*s}else{0.}),Vec2::new(rr.width()*0.72,rr.height()*if caption.is_some(){0.43}else{0.57}));
  mark(ui,logo,n,label,s);
  if let Some(cap)=caption{text(ui,rr.center_bottom()-Vec2::new(0.,8.*s),Align2::CENTER_BOTTOM,cap,12.*s,false,MUTED);}

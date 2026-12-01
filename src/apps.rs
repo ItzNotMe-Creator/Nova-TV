@@ -1,16 +1,45 @@
+#[derive(Clone,Debug,PartialEq,Eq)]
+pub enum Availability{Checking,Available,Missing,BrowserShortcut,Ambiguous,Unknown}
+impl Availability{pub fn label(&self)->&'static str{match self{Self::Checking=>"Checking…",Self::Available=>"Ready to open",Self::Missing=>"Not installed",Self::BrowserShortcut=>"Web shortcut only",Self::Ambiguous=>"Multiple matches",Self::Unknown=>"Could not check"}}}
+const NAMES:[&str;10]=["DELTA TV","Twitch","YouTube","Netflix","Disney+","Prime Video","Spotify","Pathé Thuis","Videoland","Apple TV"];
+fn browser_id(id:&str)->bool{let s=id.to_ascii_lowercase();s.contains("chrome")||s.contains("msedge")||s.contains("microsoftedge")||s.contains("webapp")||s.contains("firefox")||s.contains("brave")}
+fn match_name(n:&str,registered:&str)->bool{
+ let name=registered.trim();
+ name.eq_ignore_ascii_case(n)||(n=="DELTA TV"&&name.eq_ignore_ascii_case("DELTA Interactieve TV"))||(n=="Spotify"&&name.eq_ignore_ascii_case("Spotify Music"))||(n=="Prime Video"&&name.eq_ignore_ascii_case("Amazon Prime Video"))
+}
+#[cfg(windows)]
+fn registered()->Result<Vec<(String,String)>,String>{
+ use std::{os::windows::process::CommandExt,process::Command};
+ let script="[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-StartApps | ForEach-Object { if ($_.Name -and $_.AppID) { [Console]::WriteLine(('{0}\t{1}' -f $_.Name, $_.AppID).Replace('\\t',[string][char]9)) } }";
+ let out=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",script]).creation_flags(0x08000000).output().map_err(|e|e.to_string())?;
+ if !out.status.success(){return Err("Windows application lookup failed".into());}
+ Ok(String::from_utf8_lossy(&out.stdout).lines().filter_map(|line|line.split_once('\t').map(|(name,id)|(name.trim().to_owned(),id.trim().to_owned()))).collect())
+}
+#[cfg(not(windows))]
+fn registered()->Result<Vec<(String,String)>,String>{Err("Windows only".into())}
+fn classify(name:&str,entries:&[(String,String)])->(Availability,Option<&str>){
+ let mut matches=entries.iter().filter(|(n,_)|match_name(name,n)).map(|(_,id)|id.as_str()).collect::<Vec<_>>();
+ matches.sort_unstable();matches.dedup();
+ let native=matches.iter().copied().filter(|id|!browser_id(id)).collect::<Vec<_>>();
+ match native.as_slice(){[id]=>(Availability::Available,Some(*id)),[] if !matches.is_empty()=>(Availability::BrowserShortcut,None),[]=>(Availability::Missing,None),_=>(Availability::Ambiguous,None)}
+}
+pub fn scan()->[Availability;11]{
+ let mut status=std::array::from_fn(|_|Availability::Unknown);status[0]=Availability::Available;
+ if let Ok(entries)=registered(){for (i,n) in NAMES.iter().enumerate(){status[i+1]=classify(n,&entries).0;}}
+ status
+}
 #[cfg(windows)]
 pub fn launch(name:&str)->Result<(),String>{
- use std::{os::windows::process::CommandExt,process::Command};
- // Only known catalog labels are used; never interpolate remote or user input into PowerShell.
- let name=match name{
- "Netflix"=>"Netflix","YouTube"=>"YouTube","DELTA TV"=>"DELTA TV","Twitch"=>"Twitch","Disney+"=>"Disney+","Prime Video"=>"Prime Video","Spotify"=>"Spotify","Pathé Thuis"=>"Pathé Thuis","Videoland"=>"Videoland","Apple TV"=>"Apple TV",_=>return Err("Unknown app".into())};
- let script=format!("$a = @(Get-StartApps | Where-Object {{ $_.Name -eq '{}' }}); if ($a.Count -ne 1) {{ exit 2 }}; Start-Process explorer.exe -ArgumentList ('shell:AppsFolder\\' + $a[0].AppID)",name);
- let status=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",&script]).creation_flags(0x08000000).status().map_err(|e|e.to_string())?;
- if status.success(){Ok(())}else{Err(format!("{name}: no unique installed Windows app found. Install a supported app first. No browser fallback."))}
+ use std::process::Command;
+ if !NAMES.contains(&name){return Err("Unknown app".into());}
+ let entries=registered()?;
+ let (status,id)=classify(name,&entries);
+ let id=id.ok_or_else(||format!("{name}: {}. No browser fallback.",status.label()))?;
+ if id.contains('\0')||id.contains('\n')||id.contains('\r'){return Err("Invalid application registration".into());}
+ Command::new("explorer.exe").arg(format!("shell:AppsFolder\\{id}")).spawn().map(|_|()).map_err(|e|e.to_string())
 }
 #[cfg(not(windows))]
 pub fn launch(_: &str)->Result<(),String>{Err("Windows app launch is unavailable on this platform".into())}
-
 #[cfg(windows)]
 pub fn store(name:&str)->Result<(),String>{
  use std::process::Command;
@@ -20,3 +49,8 @@ pub fn store(name:&str)->Result<(),String>{
 }
 #[cfg(not(windows))]
 pub fn store(_: &str)->Result<(),String>{Err("Microsoft Store is available only on Windows".into())}
+#[cfg(test)]mod tests{
+ use super::*;
+ #[test]fn no_web_fallback(){let data=vec![("YouTube".into(),"Chrome._crx_123".into())];assert_eq!(classify("YouTube",&data).0,Availability::BrowserShortcut);}
+ #[test]fn registration(){let data=vec![("Spotify Music".into(),"SpotifyAB.SpotifyMusic!App".into())];assert_eq!(classify("Spotify",&data).0,Availability::Available);assert_eq!(classify("Netflix",&data).0,Availability::Missing);}
+}

@@ -50,5 +50,19 @@ pub fn start()->io::Result<Pairing>{
 #[cfg(test)]
 mod tests{
  use super::*;
+ #[test]fn authenticated_loopback(){
+  use std::io::{BufRead,BufReader};
+  let key=[9;32];let listener=TcpListener::bind("127.0.0.1:0").unwrap();let address=listener.local_addr().unwrap();
+  let (tx,rx)=mpsc::sync_channel(4);
+  let worker=thread::spawn(move||{let (stream,_)=listener.accept().unwrap();let _=session(stream,&key,&AtomicBool::new(false),&tx);});
+  let mut client=TcpStream::connect(address).unwrap();client.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+  let mut reader=BufReader::new(client.try_clone().unwrap());let mut hello=String::new();reader.read_line(&mut hello).unwrap();
+  let nonce=hello.trim().strip_prefix("NOVA1 ").unwrap();
+  let sign=|seq:u64,cmd:&str|{let mut mac=Signature::new_from_slice(&key).unwrap();mac.update(format!("{nonce}:{seq}:{cmd}").as_bytes());hex::encode(mac.finalize().into_bytes())};
+  writeln!(client,"{} ping",sign(0,"ping")).unwrap();let mut ack=String::new();reader.read_line(&mut ack).unwrap();assert_eq!(ack.trim(),format!("ACK 0 {}",sign(0,"ack")));
+  let tag=sign(1,"home");writeln!(client,"{tag} home").unwrap();assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(),Command::Home);
+  writeln!(client,"{tag} home").unwrap();assert!(rx.recv_timeout(Duration::from_secs(3)).is_err());
+  drop(client);drop(reader);worker.join().unwrap();
+ }
  #[test]fn mac_replay(){let k=[5;32];let mut mac=Signature::new_from_slice(&k).unwrap();mac.update(b"abc:0:home");let tag=hex::encode(mac.finalize().into_bytes());assert!(verify(&k,"abc",0,"home",&tag));assert!(!verify(&k,"abc",1,"home",&tag));assert!(!verify(&k,"new",0,"home",&tag));assert!(!verify(&k,"abc",0,"screen",&tag));}
 }

@@ -24,7 +24,7 @@ fn focus_shape(ui:&Ui,r:Rect,selected:bool,id:egui::Id,amount:f32)->Rect{
 fn ring(ui:&Ui,r:Rect,selected:bool,radius:f32){
  if selected{
   ui.painter().rect_stroke(r.expand(3.),radius+3.,Stroke::new(3_f32,c(224,241,255,16)),StrokeKind::Outside);
-  ui.painter().rect_stroke(r.expand(1.),radius+1.,Stroke::new(1.7_f32,c(248,252,255,238)),StrokeKind::Outside);
+  ui.painter().rect_stroke(r.expand(1.),radius+1.,Stroke::new(1.2_f32,c(248,252,255,235)),StrokeKind::Outside);
  }
 }
 fn svg(ui:&Ui,uri:&'static str,data:&'static [u8],r:Rect){egui::Image::from_bytes(uri,data).fit_to_exact_size(r.size()).paint_at(ui,r);}
@@ -105,6 +105,25 @@ pub fn category(ui:&mut Ui,r:Rect,id:egui::Id,n:usize,label:&str,selected:bool,s
  text(ui,Pos2::new(rr.left()+60.*s,rr.center().y),Align2::LEFT_CENTER,label,17.*s,true,WHITE);
  ring(ui,rr,selected,12.);resp
 }
+pub fn quick_tile(ui:&mut Ui,r:Rect,id:egui::Id,label:&str,value:&str,glyph:&str,selected:bool,s:f32)->Response{
+ let resp=response(ui,r,id);let rr=focus_shape(ui,r,selected,id.with("quick-focus"),1.8*s);
+ let p=ui.painter();
+ p.rect_filled(rr,12.,if selected{Color32::from_rgb(78,83,98)}else{Color32::from_rgb(48,52,63)});
+ p.text(rr.left_top()+Vec2::new(13.,12.)*s,Align2::LEFT_TOP,glyph,font(19.*s,true),Color32::from_gray(230));
+ p.text(rr.left_bottom()+Vec2::new(13.,-29.)*s,Align2::LEFT_BOTTOM,label,font(13.*s,false),WHITE);
+ p.text(rr.left_bottom()+Vec2::new(13.,-10.)*s,Align2::LEFT_BOTTOM,value,font(13.*s,true),Color32::from_rgb(181,196,219));
+ ring(ui,rr,selected,12.);resp
+}
+pub fn editorial(ui:&mut Ui,r:Rect,id:egui::Id,artwork:&Art,index:usize,title:&str,sub:&str,selected:bool,s:f32)->Response{
+ let resp=response(ui,r,id);let rr=focus_shape(ui,r,selected,id.with("editorial-focus"),3.*s);
+ let img=Rect::from_min_max(rr.min,Pos2::new(rr.right(),rr.bottom()-37.*s));
+ ui.painter().rect_filled(img,12.,Color32::from_gray(28));artwork.paint(ui,img,index);
+ let bottom=Rect::from_min_max(Pos2::new(img.left(),img.top()+img.height()*0.55),img.max);
+ gradient(ui,bottom,Color32::TRANSPARENT,Color32::TRANSPARENT,c(0,0,0,80),c(0,0,0,80));
+ text(ui,rr.left_bottom()+Vec2::new(2.,-17.)*s,Align2::LEFT_BOTTOM,title,17.*s,true,WHITE);
+ text(ui,rr.left_bottom()+Vec2::new(2.,0.)*s,Align2::LEFT_BOTTOM,sub,12.*s,false,MUTED);
+ ring(ui,img,selected,12.);resp
+}
 pub fn feature(ui:&mut Ui,r:Rect,id:egui::Id,artwork:&Art,index:usize,title:&str,sub:&str,selected:bool,s:f32)->Response{
  let resp=response(ui,r,id);
  let rr=focus_shape(ui,r,selected,id.with("anim"),5.*s);
@@ -121,17 +140,18 @@ pub fn feature(ui:&mut Ui,r:Rect,id:egui::Id,artwork:&Art,index:usize,title:&str
  p.rect_stroke(rr,15.,Stroke::new(1_f32,c(231,244,255,26)),StrokeKind::Inside);
  ring(ui,rr,selected,15.);resp
 }
+fn fit_logo(r:Rect,aspect:f32)->Rect{let w=r.width().min(r.height()*aspect);Rect::from_center_size(r.center(),Vec2::new(w,w/aspect))}
 pub fn mark(ui:&Ui,r:Rect,n:usize,label:&str,s:f32){
  match n{
  0=>art!(ui,"apps",Rect::from_center_size(r.center(),Vec2::splat(r.height()*0.62))),
  2=>art!(ui,"twitch",Rect::from_center_size(r.center(),Vec2::splat(r.height()*0.66))),
- 3=>art!(ui,"youtube-dark",r),4=>art!(ui,"netflix",r),
+ 3=>art!(ui,"youtube-dark",fit_logo(r,512./116.)),4=>art!(ui,"netflix",fit_logo(r,512./138.)),
  7=>{
   let d=r.height()*0.63;
   art!(ui,"spotify",Rect::from_center_size(r.center()-Vec2::new(r.width()*0.23,0.),Vec2::splat(d)));
   text(ui,r.center()+Vec2::new(r.width()*0.08,0.),Align2::CENTER_CENTER,"Spotify",(16.*s).min(r.width()*0.16),true,Color32::from_rgb(68,221,128));
  },
- 10=>art!(ui,"appletv",Rect::from_center_size(r.center(),Vec2::new(r.width()*0.78,r.height()))),
+ 10=>art!(ui,"appletv",fit_logo(r,1.)),
  1=>{text(ui,r.center(),Align2::CENTER_CENTER,"DELTA",(21.*s).min(r.width()*0.22),true,WHITE);},
  5=>text(ui,r.center(),Align2::CENTER_CENTER,"Disney+",(21.*s).min(r.width()*0.19),true,WHITE),
  6=>text(ui,r.center(),Align2::CENTER_CENTER,"prime video",(19.*s).min(r.width()*0.13),true,WHITE),
@@ -148,7 +168,7 @@ pub fn app(ui:&mut Ui,r:Rect,id:egui::Id,n:usize,label:&str,selected:bool,captio
  let logo=Rect::from_center_size(rr.center()+Vec2::new(0.,if caption.is_some(){-7.*s}else{0.}),Vec2::new(rr.width()*0.72,rr.height()*if caption.is_some(){0.43}else{0.57}));
  mark(ui,logo,n,label,s);
  if let Some(cap)=caption{text(ui,rr.center_bottom()-Vec2::new(0.,8.*s),Align2::CENTER_BOTTOM,cap,12.*s,false,MUTED);}
- p.rect_stroke(rr,12.,Stroke::new(1_f32,c(240,249,255,25)),StrokeKind::Inside);
+ p.rect_stroke(rr,12.,Stroke::new(1_f32,c(255,255,255,12)),StrokeKind::Inside);
  ring(ui,rr,selected,12.);resp
 }
 pub fn truncate(title:&str,n:usize)->String{

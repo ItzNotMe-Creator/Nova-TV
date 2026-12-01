@@ -4,7 +4,8 @@
 param(
     [Parameter(Mandatory=$true)]
     [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
-    [string]$Executable
+    [string]$Executable,
+    [switch]$Gui
 )
 $ErrorActionPreference = 'Stop'
 $setupLog = Join-Path $env:LOCALAPPDATA 'NovaTV-account-setup.log'
@@ -12,6 +13,84 @@ trap { $message = $_.Exception.Message; Set-Content -LiteralPath $setupLog -Valu
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell.' }
 $source = (Resolve-Path -LiteralPath $Executable).Path
 if ([IO.Path]::GetExtension($source) -ne '.exe') { throw 'Select the bundled NovaTV executable.' }
+
+
+if ($Gui) {
+    Add-Type -AssemblyName System.Windows.Forms
+    Add-Type -AssemblyName System.Drawing
+    [System.Windows.Forms.Application]::EnableVisualStyles()
+}
+function Confirm-Step([string]$Title,[string]$Message,[string]$Phrase) {
+    if (-not $Gui) { return ((Read-Host "Type $Phrase to continue") -ieq $Phrase) }
+    return ([System.Windows.Forms.MessageBox]::Show($Message,$Title,'OKCancel','Information') -eq 'OK')
+}
+function Get-TVPassword([string]$Name) {
+    if (-not $Gui) { return (Read-Host "Choose a password for $Name" -AsSecureString) }
+    $form = New-Object System.Windows.Forms.Form
+    $form.Text = 'NovaTV | Create your TV account'
+    $form.ClientSize = [Drawing.Size]::new(460,245)
+    $form.StartPosition = 'CenterScreen'
+    $form.FormBorderStyle = 'FixedDialog'
+    $form.MaximizeBox = $false
+    $form.MinimizeBox = $false
+    $form.TopMost = $true
+    $form.Font = [Drawing.Font]::new('Segoe UI',10)
+    $form.BackColor = [Drawing.Color]::FromArgb(24,27,34)
+    $form.ForeColor = [Drawing.Color]::White
+    $label = New-Object Windows.Forms.Label
+    $label.Text = "Create Windows account: $Name"
+    $label.Font = [Drawing.Font]::new('Segoe UI',16,[Drawing.FontStyle]::Bold)
+    $label.Location = [Drawing.Point]::new(20,18)
+    $label.Size = [Drawing.Size]::new(420,34)
+    $form.Controls.Add($label)
+    $hint = New-Object Windows.Forms.Label
+    $hint.Text = 'Choose a password for signing in to Windows. Your normal account stays unchanged.'
+    $hint.Location = [Drawing.Point]::new(20,60)
+    $hint.Size = [Drawing.Size]::new(420,44)
+    $form.Controls.Add($hint)
+    $passwordBox = New-Object Windows.Forms.TextBox
+    $passwordBox.Location = [Drawing.Point]::new(20,111)
+    $passwordBox.Size = [Drawing.Size]::new(420,27)
+    $passwordBox.UseSystemPasswordChar = $true
+    $form.Controls.Add($passwordBox)
+    $confirmBox = New-Object Windows.Forms.TextBox
+    $confirmBox.Location = [Drawing.Point]::new(20,150)
+    $confirmBox.Size = [Drawing.Size]::new(420,27)
+    $confirmBox.UseSystemPasswordChar = $true
+    $form.Controls.Add($confirmBox)
+    $ok = New-Object Windows.Forms.Button
+    $ok.Text = 'Create account'
+    $ok.Location = [Drawing.Point]::new(285,194)
+    $ok.Size = [Drawing.Size]::new(155,35)
+    $ok.BackColor = [Drawing.Color]::FromArgb(220,230,245)
+    $ok.ForeColor = [Drawing.Color]::FromArgb(24,27,34)
+    $ok.FlatStyle = 'Flat'
+    $ok.Add_Click({
+        if ($passwordBox.Text.Length -lt 1 -or $passwordBox.Text -cne $confirmBox.Text) {
+            [void][Windows.Forms.MessageBox]::Show($form,'Enter the same nonempty password in both fields.','Check password','OK','Warning')
+        } else { $form.DialogResult = 'OK'; $form.Close() }
+    })
+    $form.Controls.Add($ok)
+    $cancel = New-Object Windows.Forms.Button
+    $cancel.Text = 'Cancel'
+    $cancel.Location = [Drawing.Point]::new(175,194)
+    $cancel.Size = [Drawing.Size]::new(100,35)
+    $cancel.DialogResult = 'Cancel'
+    $form.Controls.Add($cancel)
+    $form.AcceptButton = $ok
+    $form.CancelButton = $cancel
+    try {
+        if ($form.ShowDialog() -ne 'OK') { return $null }
+        return (ConvertTo-SecureString $passwordBox.Text -AsPlainText -Force)
+    } finally { $passwordBox.Clear(); $confirmBox.Clear(); $form.Dispose() }
+}
+function Choose-ExistingAccount {
+    if (-not $Gui) { return (Read-Host 'TV exists. Type UPDATE to update it, NEW to create TV2, or CANCEL') }
+    $answer = [Windows.Forms.MessageBox]::Show('TV already exists. Yes: update the existing NovaTV account. No: create a separate TV2 account. Cancel: leave everything unchanged.','NovaTV account setup','YesNoCancel','Question')
+    if ($answer -eq 'Yes') { return 'UPDATE' }
+    if ($answer -eq 'No') { return 'NEW' }
+    return 'CANCEL'
+}
 
 function Test-WebView2 {
     $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
@@ -22,7 +101,7 @@ function Test-WebView2 {
 function Confirm-WebView2 {
     if (Test-WebView2) { return }
     Write-Host 'The machine-wide Microsoft WebView2 Runtime is missing. NovaTV needs it to host streaming services.'
-    if ((Read-Host 'Type INSTALL to install the official Microsoft runtime, or CANCEL') -cne 'INSTALL') { exit 2 }
+    if (-not (Confirm-Step 'Microsoft WebView2' 'NovaTV requires Microsoft WebView2. Click OK to install the official Microsoft runtime.' 'INSTALL')) { exit 2 }
     $bootstrap = Join-Path (Split-Path -Parent $source) ('WebView2-' + [guid]::NewGuid().ToString('N') + '.exe')
     try {
         Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $bootstrap
@@ -38,7 +117,7 @@ $accountName = 'TV'
 $existing = Get-LocalUser -Name $accountName -ErrorAction SilentlyContinue
 $upgrade = $false
 if ($existing) {
-    $choice = Read-Host 'TV exists. Type UPDATE to update it, NEW to create TV2, or CANCEL'
+    $choice = Choose-ExistingAccount
     if ($choice -ieq 'UPDATE') { $upgrade = $true }
     elseif ($choice -ieq 'NEW') { $accountName = 'TV2' }
     else { exit 2 }
@@ -66,7 +145,7 @@ if ($upgrade) {
     if (((Get-Item -LiteralPath $installDir).Attributes -band [IO.FileAttributes]::ReparsePoint) -or ((Get-Item -LiteralPath $destination).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unexpected redirected install path.' }
     if ($task.State -eq 'Running' -or (Get-CimInstance Win32_Process -Filter "Name='novatv.exe'" | Where-Object { $_.ExecutablePath -eq $destination })) { throw 'Sign out of TV before updating.' }
     if (-not $PSCmdlet.ShouldProcess($destination,'Update NovaTV')) { exit 2 }
-    if ((Read-Host 'Type UPDATE TV to confirm') -ine 'UPDATE TV') { exit 2 }
+    if (-not (Confirm-Step 'Update NovaTV' 'Update the existing TV installation without changing its password or files?' 'UPDATE TV')) { exit 2 }
     Confirm-WebView2
     $stage = Join-Path $installDir ('stage-' + [guid]::NewGuid().ToString('N') + '.tmp')
     $backup = Join-Path $installDir ('backup-' + [guid]::NewGuid().ToString('N') + '.bak')
@@ -98,10 +177,11 @@ Write-Host "Creating a new standard account: $accountName"
 Write-Host 'Existing files and other Windows accounts will be preserved.'
 if ($oldTasks.Count) { Write-Host 'Recognized orphan NovaTV startup tasks will be disabled, not deleted.' }
 if (-not $PSCmdlet.ShouldProcess($accountName,'Create local account and startup task')) { exit 2 }
-if ((Read-Host "Type CREATE $accountName to continue") -ine "CREATE $accountName") { exit 2 }
-Confirm-WebView2
-$password = Read-Host "Choose a password for $accountName" -AsSecureString
+if (-not $Gui -and -not (Confirm-Step 'Create account' "Create a standard Windows account named $accountName?" "CREATE $accountName")) { exit 2 }
+$password = Get-TVPassword $accountName
+if ($null -eq $password) { exit 2 }
 if ($password.Length -eq 0) { $password.Dispose(); throw 'A nonempty password is required.' }
+Confirm-WebView2
 $createdUser = $false
 $createdDir = $false
 $createdTask = $false

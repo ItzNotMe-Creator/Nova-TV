@@ -3,7 +3,7 @@ use hmac::{Hmac,Mac};
 use sha2::Sha256;
 use crate::remote::{self,Command};
 type Signature=Hmac<Sha256>;
-pub struct Pairing {pub key:String,pub rx:Receiver<Command>,stop:Arc<AtomicBool>}
+pub struct Pairing {pub host:String,pub key:String,pub rx:Receiver<Command>,stop:Arc<AtomicBool>}
 impl Drop for Pairing {fn drop(&mut self){self.stop.store(true,Ordering::Relaxed);}}
 fn random()->io::Result<[u8;32]>{let mut b=[0;32];getrandom::getrandom(&mut b).map_err(|_|io::Error::other("OS random source unavailable"))?;Ok(b)}
 fn line(s:&mut TcpStream,max:usize,stop:&AtomicBool)->io::Result<String>{
@@ -37,10 +37,15 @@ fn session(mut stream:TcpStream,key:&[u8;32],stop:&AtomicBool,tx:&SyncSender<Com
  Ok(())
 }
 pub fn start()->io::Result<Pairing>{
- let key=random()?;let listener=TcpListener::bind("0.0.0.0:47821")?;listener.set_nonblocking(true)?;
+ let key=random()?;
+ // Connecting an unbound UDP socket selects a local route; no datagram is transmitted.
+ let probe=std::net::UdpSocket::bind("0.0.0.0:0")?;
+ probe.connect("192.0.2.1:9")?;
+ let ip=match probe.local_addr()?.ip(){std::net::IpAddr::V4(ip) if ip.is_private()||ip.is_link_local()=>ip,_=>return Err(io::Error::other("No private IPv4 interface detected"))};
+ let listener=TcpListener::bind((ip,47821))?;listener.set_nonblocking(true)?;
  let (tx,rx)=mpsc::sync_channel(64);let stop=Arc::new(AtomicBool::new(false));let flag=stop.clone();
  thread::spawn(move||{while !flag.load(Ordering::Relaxed){match listener.accept(){Ok((stream,_))=>{let _=session(stream,&key,&flag,&tx);},Err(e) if e.kind()==io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(50)),Err(_)=>break;}}});
- Ok(Pairing{key:hex::encode(key),rx,stop})
+ Ok(Pairing{host:ip.to_string(),key:hex::encode(key),rx,stop})
 }
 #[cfg(test)]
 mod tests{

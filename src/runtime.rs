@@ -28,6 +28,7 @@ pub fn allowed(n:usize,uri:&str)->bool{
 pub fn google_signin(uri:&str)->bool{
  url::Url::parse(uri).ok().is_some_and(|u|u.scheme()=="https"&&u.host_str()==Some("accounts.google.com"))
 }
+pub fn direct_signin(n:usize)->Option<&'static str>{match n{7=>Some("https://accounts.spotify.com/en/login"),4=>Some("https://www.netflix.com/login"),_=>None}}
 pub fn auth_hint(n:usize)->&'static str{
  match n{
   3=>"Google sign-in is unavailable in this embedded view. YouTube can be browsed signed out.",
@@ -104,8 +105,11 @@ impl Session{
    Event::Popup(uri)=>{
     // Do not turn authentication popups into top-level navigation, which discards window.opener.
     // Ordinary same-provider links can still be opened through the current page.
-    let _=uri;
-    self.last_issue=Some("This service requested a separate popup. Use direct sign-in or a device code if offered.".into());
+    if direct_signin(self.service).is_some_and(|login|uri.split('?').next()==Some(login)){
+     if let Err(e)=self.view.load_url(&uri){self.last_issue=Some(e.to_string());}
+    }else{
+     self.last_issue=Some("This service requested a separate popup. Use direct sign-in or a device code if offered.".into());
+    }
    },
    Event::Blocked=>self.last_issue=Some("A redirect outside the approved service was blocked.".into()),
    Event::GoogleAuth=>self.last_issue=Some(auth_hint(self.service).into()),
@@ -118,6 +122,7 @@ impl Session{
  pub fn back(&self){let _=self.view.evaluate_script("history.back()");}
  pub fn reload(&mut self){self.last_issue=None;let _=self.view.reload();}
  pub fn restart(&mut self){self.last_issue=None;if let Some(s)=service(self.service){let _=self.view.load_url(s.url);}}
+ pub fn sign_in(&mut self){if let Some(uri)=direct_signin(self.service){self.last_issue=None;if let Err(e)=self.view.load_url(uri){self.last_issue=Some(e.to_string());}}else{self.last_issue=Some(auth_hint(self.service).into());}}
  pub fn issue(&self)->Option<&str>{self.last_issue.as_deref()}
  pub fn clear_issue(&mut self){self.last_issue=None;}
  pub fn focus(&self){let _=self.view.focus();}
@@ -130,13 +135,13 @@ impl Session{
  pub fn open(_: &eframe::Frame,_:usize,_:egui::Rect,_:f32)->Result<Self,String>{Err("The embedded runtime is Windows-only.".into())}
  pub fn update(&mut self,_:egui::Rect,_:f32)->Result<(),String>{Ok(())}
  pub fn origin(&self)->String{String::new()}
- pub fn back(&self){} pub fn reload(&mut self){} pub fn restart(&mut self){} pub fn issue(&self)->Option<&str>{None} pub fn clear_issue(&mut self){} pub fn focus(&self){} pub fn close(&self){}
+ pub fn back(&self){} pub fn reload(&mut self){} pub fn restart(&mut self){} pub fn sign_in(&mut self){} pub fn issue(&self)->Option<&str>{None} pub fn clear_issue(&mut self){} pub fn focus(&self){} pub fn close(&self){}
 }
 #[cfg(test)]
 mod tests{
  use super::*;
  #[test]fn all_catalog_modules(){for n in 1..=10{let s=service(n).unwrap();assert!(allowed(n,s.url));}assert!(service(0).is_none());}
- #[test]fn google_login_is_distinguished(){assert!(google_signin("https://accounts.google.com/o/oauth2/v2/auth"));assert!(!google_signin("https://accounts.google.com.example.org/"));assert!(!google_signin("https://www.youtube.com/"));assert!(auth_hint(7).contains("Spotify"));}
+ #[test]fn google_login_is_distinguished(){assert!(google_signin("https://accounts.google.com/o/oauth2/v2/auth"));assert!(!google_signin("https://accounts.google.com.example.org/"));assert!(!google_signin("https://www.youtube.com/"));assert!(auth_hint(7).contains("Spotify"));assert!(allowed(7,direct_signin(7).unwrap()));assert!(allowed(4,direct_signin(4).unwrap()));}
  #[test]fn navigation_boundary(){assert!(allowed(3,"https://accounts.google.com/"));assert!(!allowed(3,"https://youtube.com.evil.example"));assert!(!allowed(3,"https://evilyoutube.com"));assert!(!allowed(3,"http://youtube.com"));assert!(!allowed(3,"file:///C:/Windows/"));assert!(!allowed(3,"https://evil.example@youtube.com/"));assert!(!allowed(3,"https://youtube.com:8080/"));}
 }
 

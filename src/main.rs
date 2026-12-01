@@ -1,4 +1,5 @@
 mod platform;
+mod apps;
 mod pairing;
 mod remote;
 use eframe::egui::{self, Color32, RichText, Stroke};
@@ -10,8 +11,8 @@ fn load_apps()->[bool;8]{let mut result=[true,true,true,true,true,false,false,fa
 fn save_apps(a:&[bool;8])->std::io::Result<()> {let p=prefs_path();if let Some(parent)=p.parent(){std::fs::create_dir_all(parent)?;}std::fs::write(p,a.iter().map(|b|if *b{'1'}else{'0'}).collect::<String>())}
 impl Tv {
 fn step(&mut self,delta:isize){for _ in 0..APPS.len(){self.focus=(self.focus as isize+delta).rem_euclid(APPS.len() as isize) as usize;if self.page!=0||self.installed[self.focus]{break;}}}
-fn activate(&mut self){let n=self.focus;if n==0{self.page=1;}else if self.page==1{self.installed[n]=!self.installed[n];self.message=match save_apps(&self.installed){Ok(())=>format!("{} shortcut updated",APPS[n].0),Err(e)=>format!("Could not save: {e}")};}else{self.message=format!("{}: compatible TV playback is not configured",APPS[n].0);}}
-fn command(&mut self,c:remote::Command,ctx:&egui::Context){use remote::Command::*;match c{Home|Back=>{self.page=0;ctx.send_viewport_cmd(egui::ViewportCommand::Focus);},Left=>self.step(-1),Right=>self.step(1),Up=>{self.page=0;},Down=>{self.page=1;},Select=>self.activate(),other=>{platform::apply(&other);}}}
+fn activate(&mut self){let n=self.focus;if n==0{self.page=1;}else if self.page==1{self.installed[n]=!self.installed[n];self.message=match save_apps(&self.installed){Ok(())=>format!("{} shortcut updated",APPS[n].0),Err(e)=>format!("Could not save: {e}")};}else{self.message=match apps::launch(APPS[n].0){Ok(())=>format!("Opening installed {} app",APPS[n].0),Err(e)=>e};}}
+fn command(&mut self,c:remote::Command,ctx:&egui::Context){use remote::Command::*;if matches!(c,Home){self.page=0;ctx.send_viewport_cmd(egui::ViewportCommand::Focus);return;}if !ctx.input(|i|i.focused){platform::apply(&c);return;}match c{Back=>{self.page=0;},Left=>self.step(-1),Right=>self.step(1),Up=>{self.page=0;},Down=>{self.page=1;},Select=>self.activate(),other=>{platform::apply(&other);}}}
 }
 impl eframe::App for Tv {
  fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
@@ -61,4 +62,4 @@ impl eframe::App for Tv {
  });
  }
 }
-fn main()->eframe::Result {eframe::run_native("NovaTV OS",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_fullscreen(true),..Default::default()},Box::new(|_|Ok(Box::new(Tv::default()))))}
+fn main()->eframe::Result {platform::keep_awake();eframe::run_native("NovaTV OS",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_fullscreen(true),..Default::default()},Box::new(|_|Ok(Box::new(Tv::default()))))}

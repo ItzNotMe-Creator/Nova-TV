@@ -1,3 +1,4 @@
+mod remote;
 use eframe::egui::{self, Color32, RichText, Stroke};
 const APPS: [(&str,[u8;3]);8] = [("Apps",[49,52,61]),("DELTA TV",[0,112,215]),("Twitch",[100,35,210]),("YouTube",[238,238,238]),("Netflix",[25,25,25]),("Disney+",[12,50,91]),("Prime Video",[0,88,150]),("Spotify",[20,150,76])];
 #[derive(Default)]

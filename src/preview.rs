@@ -39,7 +39,7 @@ fn render_preview_artifacts(){
  let ctx=egui::Context::default();egui_extras::install_image_loaders(&ctx);design::install_fonts(&ctx);
  let mut tv=Tv::new(&ctx,false);tv.modules=[true;11];let mut textures=HashMap::new();
  std::fs::create_dir_all("dist/ui-review").unwrap();
- for (page,name) in [(Page::Home,"home"),(Page::Apps,"apps"),(Page::Settings,"settings"),(Page::Detail,"detail")]{
+ for (page,name) in [(Page::Home,"home"),(Page::Apps,"apps"),(Page::Settings,"settings"),(Page::Detail,"detail"),(Page::Quick,"quick-settings")]{
   tv.page=page;tv.row=1;tv.col=0;tv.clamp_focus();
   for pass in 0..8{
    let out=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1280.,720.))),..Default::default()},|ctx|{

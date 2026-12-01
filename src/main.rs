@@ -35,7 +35,7 @@ fn save_pins(a:&[bool;11])->std::io::Result<()>{
 }
 struct Tv{
  page:Page,return_page:Page,row:usize,col:usize,selected_app:usize,pins:[bool;11],
- availability:[Availability;11],scan_pending:bool,scan_tx:mpsc::Sender<[Availability;11]>,scan_rx:mpsc::Receiver<[Availability;11]>,
+ availability:[Availability;11],scan_pending:bool,was_focused:bool,last_scan:Instant,scan_tx:mpsc::Sender<[Availability;11]>,scan_rx:mpsc::Receiver<[Availability;11]>,
  launch_tx:mpsc::Sender<(usize,Result<(),String>)>,launch_rx:mpsc::Receiver<(usize,Result<(),String>)>,
  art:living::Art,videos:Vec<library::Video>,library_offset:usize,
  message:String,message_at:Instant,started:Instant,screen_dark:bool,
@@ -47,7 +47,7 @@ impl Tv{
   let(scan_tx,scan_rx)=mpsc::channel();let(launch_tx,launch_rx)=mpsc::channel();
   let mut tv=Self{
    page:Page::Home,return_page:Page::Apps,row:1,col:0,selected_app:4,pins:load_pins(),
-   availability:std::array::from_fn(|_|Availability::Checking),scan_pending:false,scan_tx,scan_rx,launch_tx,launch_rx,
+   availability:std::array::from_fn(|_|Availability::Checking),scan_pending:false,was_focused:true,last_scan:Instant::now(),scan_tx,scan_rx,launch_tx,launch_rx,
    art:living::Art::new(ctx),videos:Vec::new(),library_offset:0,message:String::new(),message_at:Instant::now(),
    started:Instant::now(),screen_dark:false,pairing:None,overlay:None,capture_path:None,capture_requested:false,
   };
@@ -58,7 +58,7 @@ impl Tv{
  fn notify(&mut self,s:impl Into<String>){self.message=s.into();self.message_at=Instant::now();}
  fn refresh_apps(&mut self){
   if self.scan_pending{return;}
-  self.scan_pending=true;
+  self.scan_pending=true;self.last_scan=Instant::now();
   let tx=self.scan_tx.clone();std::thread::spawn(move||{let _=tx.send(apps::scan());});
  }
  fn refresh_library(&mut self){self.videos=library::scan();self.library_offset=0;self.clamp_focus();}
@@ -150,7 +150,7 @@ impl Tv{
    Page::Apps=>if self.row<=2{let n=ORDER[(self.row-1)*5+self.col];self.launch(n);}else if self.col==0{self.detail(self.selected_app);}else{self.refresh_apps();self.notify("Checking installed Windows apps…");},
    Page::Library=>if self.row==3{self.library_action(self.col);}else{self.open_video(self.library_offset+(self.row-1)*4+self.col);},
    Page::Settings=>self.setting((self.row-1)*4+self.col,ctx),
-   Page::Detail=>match self.col{0=>self.launch(self.selected_app),1=>self.store(self.selected_app),2=>self.toggle_pin(self.selected_app),_=>self.go(self.return_page)},
+   Page::Detail=>match self.col{0=>if matches!(self.availability[self.selected_app],Availability::Missing|Availability::BrowserShortcut|Availability::Ambiguous){self.store(self.selected_app)}else{self.launch(self.selected_app)},1=>{self.refresh_apps();self.notify("Checking installed apps…");},2=>self.toggle_pin(self.selected_app),_=>self.go(self.return_page)},
   }
  }
  fn back(&mut self){if self.page==Page::Detail{self.go(self.return_page);}else{self.go_home();}}
@@ -209,7 +209,7 @@ impl Tv{
   }
  }
  fn apps_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
-  self.heading(ui,r,s,"Apps",if self.scan_pending{"Checking Windows applications…"}else{"Open installed apps or manage your favorites."});
+  self.heading(ui,r,s,"Apps",if self.scan_pending{"Checking Windows applications…"}else{"Select an app to open or install it. Favorites appear on For You."});
   let m=45.*s;let gap=18.*s;let w=(r.width()-2.*m-4.*gap)/5.;let h=154.*s;
   for(i,n)in ORDER.into_iter().enumerate(){
    let row=i/5+1;let col=i%5;let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+gap),r.top()+205.*s+(row-1) as f32*(h+gap)),Vec2::new(w,h));
@@ -279,7 +279,7 @@ impl Tv{
   living::text(ui,Pos2::new(x,y+53.*s),Align2::LEFT_TOP,line,17.*s,false,living::MUTED);
   living::text(ui,Pos2::new(x,y+90.*s),Align2::LEFT_TOP,"TV-style playback and provider compatibility depend on the app.",15.*s,false,living::MUTED);
   living::text(ui,Pos2::new(x,y+120.*s),Align2::LEFT_TOP,"NovaTV never substitutes a normal website for an unavailable app.",15.*s,false,living::MUTED);
-  let labels=["Open app","Find in Store",if self.pins[n]{"Remove from dock"}else{"Add to dock"},"Back"];
+  let labels=[if matches!(self.availability[n],Availability::Missing|Availability::BrowserShortcut|Availability::Ambiguous){"Install / Find in Store"}else{"Open app"},"Refresh status",if self.pins[n]{"Remove from dock"}else{"Add to dock"},"Back"];
   let w=(r.width()-2.*m-3.*15.*s)/4.;
   for(col,label)in labels.iter().enumerate(){let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+15.*s),r.bottom()-118.*s),Vec2::new(w,49.*s));let id=ui.id().with(("detail",col));
    let res=living::button(ui,rr,id,label,self.selected(1,col),col==0,s);self.click(ui,&res,1,col,ctx);
@@ -307,6 +307,10 @@ impl eframe::App for Tv{
   }
   if self.pairing.is_some(){ctx.request_repaint_after(Duration::from_millis(16));let commands:Vec<_>=self.pairing.as_ref().unwrap().rx.try_iter().take(32).collect();for c in commands{self.command(c,ctx);}}
   if let Ok(status)=self.scan_rx.try_recv(){self.availability=status;self.scan_pending=false;}
+  let focused=ctx.input(|i|i.focused);
+  if focused&&!self.was_focused{self.refresh_apps();}
+  if focused&&matches!(self.page,Page::Apps|Page::Detail)&&self.last_scan.elapsed()>Duration::from_secs(15){self.refresh_apps();}
+  self.was_focused=focused;
   let launches:Vec<_>=self.launch_rx.try_iter().collect();for(n,result)in launches{match result{Ok(())=>self.notify(format!("Launch requested for {}",APPS[n])),Err(e)=>{self.notify(e);self.refresh_apps();}}}
   let elapsed=self.started.elapsed().as_secs_f32();
   if elapsed<1.3{ctx.request_repaint();egui::CentralPanel::default().frame(egui::Frame::new().fill(living::INK)).show(ctx,|ui|{design::logo(ui.painter(),ui.max_rect().center(),1.,(elapsed*2.5).min(1.));});return;}

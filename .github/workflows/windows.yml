@@ -48,6 +48,15 @@ jobs:
           name: NovaTV-preview
           path: target/release/novatv.exe
           if-no-files-found: error
+      - name: Launch native dashboard and capture screenshot
+        continue-on-error: true
+        shell: pwsh
+        run: ./scripts/smoke-ui.ps1
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('dist/NovaTV-screenshot.png') != ''
+        with:
+          name: NovaTV-native-screenshot
+          path: dist/NovaTV-screenshot.png
       - name: Package preview installer
         shell: pwsh
         run: |

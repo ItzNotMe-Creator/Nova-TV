@@ -10,14 +10,14 @@ fn match_name(n:&str,registered:&str)->bool{
 #[cfg(windows)]
 fn registered()->Result<Vec<(String,String)>,String>{
  use std::{os::windows::process::CommandExt,process::Command};
- let script="[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-StartApps | ForEach-Object { if ($_.Name -and $_.AppID) { [Console]::WriteLine(('{0}\t{1}' -f $_.Name, $_.AppID).Replace('\\t',[string][char]9)) } }";
+ let script="[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-StartApps | ForEach-Object { if ($_.Name -and $_.AppID) { [Console]::WriteLine(($_.Name + [char]9 + $_.AppID)) } }";
  let out=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command",script]).creation_flags(0x08000000).output().map_err(|e|e.to_string())?;
  if !out.status.success(){return Err("Windows application lookup failed".into());}
  Ok(String::from_utf8_lossy(&out.stdout).lines().filter_map(|line|line.split_once('\t').map(|(name,id)|(name.trim().to_owned(),id.trim().to_owned()))).collect())
 }
 #[cfg(not(windows))]
 fn registered()->Result<Vec<(String,String)>,String>{Err("Windows only".into())}
-fn classify(name:&str,entries:&[(String,String)])->(Availability,Option<&str>){
+fn classify<'a>(name:&str,entries:&'a [(String,String)])->(Availability,Option<&'a str>){
  let mut matches=entries.iter().filter(|(n,_)|match_name(name,n)).map(|(_,id)|id.as_str()).collect::<Vec<_>>();
  matches.sort_unstable();matches.dedup();
  let native=matches.iter().copied().filter(|id|!browser_id(id)).collect::<Vec<_>>();

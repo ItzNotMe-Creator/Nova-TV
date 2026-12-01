@@ -13,6 +13,7 @@ mod native {
  pub fn pointer(x:i16,y:i16){unsafe{mouse_event(1,x as i32,y as i32,0,0);}}
  pub fn click(){unsafe{mouse_event(2,0,0,0,0);mouse_event(4,0,0,0,0);}}
  pub fn screen_off(){unsafe{PostMessageW(0xffff,0x0112,0xf170,2);}}
+ pub fn screen_on(){unsafe{PostMessageW(0xffff,0x0112,0xf170,-1);}}
 }
 #[cfg(windows)]
 pub fn apply(c:&crate::remote::Command)->bool {
@@ -24,3 +25,6 @@ pub fn apply(_: &crate::remote::Command)->bool {false}
 
 #[cfg(windows)]pub fn keep_awake(){native::awake();}
 #[cfg(not(windows))]pub fn keep_awake(){}
+
+#[cfg(windows)]pub fn wake_screen(){native::screen_on();}
+#[cfg(not(windows))]pub fn wake_screen(){}

@@ -40,6 +40,7 @@ struct Tv{
  art:living::Art,videos:Vec<library::Video>,library_offset:usize,
  message:String,message_at:Instant,started:Instant,screen_dark:bool,
  pairing:Option<pairing::Pairing>,overlay:Option<overlay::Overlay>,
+ capture_path:Option<PathBuf>,capture_requested:bool,
 }
 impl Tv{
  fn new(ctx:&egui::Context,start_scan:bool)->Self{
@@ -48,7 +49,7 @@ impl Tv{
    page:Page::Home,return_page:Page::Apps,row:1,col:0,selected_app:4,pins:load_pins(),
    availability:std::array::from_fn(|_|Availability::Checking),scan_pending:false,scan_tx,scan_rx,launch_tx,launch_rx,
    art:living::Art::new(ctx),videos:Vec::new(),library_offset:0,message:String::new(),message_at:Instant::now(),
-   started:Instant::now(),screen_dark:false,pairing:None,overlay:None,
+   started:Instant::now(),screen_dark:false,pairing:None,overlay:None,capture_path:None,capture_requested:false,
   };
   tv.availability[0]=Availability::Available;
   if start_scan{tv.refresh_apps();tv.refresh_library();}
@@ -300,6 +301,10 @@ impl Tv{
 impl eframe::App for Tv{
  fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
   ctx.request_repaint_after(Duration::from_secs(1));
+  if let Some(path)=self.capture_path.as_ref(){
+   let shot=ctx.input(|i|i.events.iter().find_map(|e|if let egui::Event::Screenshot{image,..}=e{Some(image.clone())}else{None}));
+   if let Some(shot)=shot{let pixels=shot.pixels.iter().flat_map(|p|p.to_array()).collect::<Vec<_>>();if let Err(e)=image::save_buffer(path,&pixels,shot.size[0] as u32,shot.size[1] as u32,image::ColorType::Rgba8){write_startup_log(&format!("Screenshot failed: {e}"));}ctx.send_viewport_cmd(egui::ViewportCommand::Close);return;}
+  }
   if self.pairing.is_some(){ctx.request_repaint_after(Duration::from_millis(16));let commands:Vec<_>=self.pairing.as_ref().unwrap().rx.try_iter().take(32).collect();for c in commands{self.command(c,ctx);}}
   if let Ok(status)=self.scan_rx.try_recv(){self.availability=status;self.scan_pending=false;}
   let launches:Vec<_>=self.launch_rx.try_iter().collect();for(n,result)in launches{match result{Ok(())=>self.notify(format!("Launch requested for {}",APPS[n])),Err(e)=>{self.notify(e);self.refresh_apps();}}}
@@ -308,14 +313,36 @@ impl eframe::App for Tv{
   let keys=ctx.input(|i|[i.key_pressed(egui::Key::ArrowRight),i.key_pressed(egui::Key::ArrowLeft),i.key_pressed(egui::Key::ArrowUp),i.key_pressed(egui::Key::ArrowDown),i.key_pressed(egui::Key::Escape),i.key_pressed(egui::Key::Enter),i.modifiers.ctrl&&i.key_pressed(egui::Key::Q)]);
   if keys[0]{self.move_focus(1,0);}if keys[1]{self.move_focus(-1,0);}if keys[2]{self.move_focus(0,-1);}if keys[3]{self.move_focus(0,1);}if keys[4]{self.back();}if keys[5]{self.activate(ctx);}if keys[6]{ctx.send_viewport_cmd(egui::ViewportCommand::Close);}
   egui::CentralPanel::default().frame(egui::Frame::new().fill(living::INK).inner_margin(0)).show(ctx,|ui|self.draw(ui,ctx));
+  if self.capture_path.is_some()&&!self.capture_requested&&elapsed>3.0{self.capture_requested=true;ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));ctx.request_repaint();}
  }
 }
+fn write_startup_log(text:&str){
+ let base=std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("NovaTV");
+ let _=std::fs::create_dir_all(&base);let _=std::fs::write(base.join("startup-error.log"),text);
+}
 fn main()->eframe::Result{
+ std::panic::set_hook(Box::new(|info|write_startup_log(&info.to_string())));
  platform::keep_awake();
- eframe::run_native("NovaTV",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_fullscreen(true),..Default::default()},Box::new(|cc|{
+ let args=std::env::args_os().skip(1).collect::<Vec<_>>();
+ let wgpu=args.iter().any(|a|a=="--wgpu");
+ let explicit=wgpu||args.iter().any(|a|a=="--glow");
+ let capture=args.windows(2).find(|a|a[0]=="--capture").map(|a|PathBuf::from(&a[1]));
+ let capture_apps=args.iter().any(|a|a=="--capture-apps");
+ let mut viewport=egui::ViewportBuilder::default().with_fullscreen(capture.is_none());
+ if capture.is_some(){viewport=viewport.with_inner_size([1280.,720.]).with_decorations(false);}
+ let renderer=if wgpu{eframe::Renderer::Wgpu}else{eframe::Renderer::Glow};
+ let result=eframe::run_native("NovaTV",eframe::NativeOptions{viewport,renderer,..Default::default()},Box::new(move|cc|{
   egui_extras::install_image_loaders(&cc.egui_ctx);design::install_fonts(&cc.egui_ctx);
-  cc.egui_ctx.set_visuals(egui::Visuals::dark());Ok(Box::new(Tv::new(&cc.egui_ctx,true)))
- }))
+  cc.egui_ctx.set_visuals(egui::Visuals::dark());let mut tv=Tv::new(&cc.egui_ctx,true);
+  tv.capture_path=capture;if capture_apps{tv.go(Page::Apps);}Ok(Box::new(tv))
+ }));
+ if let Err(e)=&result{
+  write_startup_log(&format!("Renderer {:?}: {e:?}",renderer));
+  if !explicit{
+   if let Ok(exe)=std::env::current_exe(){if std::process::Command::new(exe).args(&args).arg("--wgpu").spawn().is_ok(){return Ok(());}}
+  }
+ }
+ result
 }
 #[cfg(test)]
 mod tests{

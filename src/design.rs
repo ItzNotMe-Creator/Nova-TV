@@ -6,9 +6,9 @@ pub fn color(rgb:[u8;3])->Color32{Color32::from_rgb(rgb[0],rgb[1],rgb[2])}
 pub fn focus(p:&egui::Painter,r:Rect,selected:bool){
  if selected {
   for (spread,alpha) in [(6.,16),(4.,30),(2.,65)]{
-   p.rect_stroke(r.expand(spread),12.,Stroke::new(1.8,Color32::from_white_alpha(alpha)),StrokeKind::Outside);
+   p.rect_stroke(r.expand(spread),12.,Stroke::new(1.8_f32,Color32::from_white_alpha(alpha)),StrokeKind::Outside);
   }
-  p.rect_stroke(r.expand(1.),10.,Stroke::new(2.,Color32::WHITE),StrokeKind::Outside);
+  p.rect_stroke(r.expand(1.),10.,Stroke::new(2_f32,Color32::WHITE),StrokeKind::Outside);
  }
 }
 pub fn logo(p:&egui::Painter,center:Pos2,s:f32,alpha:f32){
@@ -36,7 +36,7 @@ pub fn hero(ui:&mut Ui,w:f32,h:f32,selected:bool,remote:bool)->Response{
    let t=i as f32/96.;
    Pos2::new(r.left()+t*r.width(),r.top()+h*(0.29+0.33*(t*5.7+0.6).sin())+k as f32*2.7)
   }).collect::<Vec<_>>();
-  p.add(Shape::line(wave,Stroke::new(if k==0{2.0}else{0.7},Color32::from_rgba_unmultiplied(150,45,255,if k==0{180}else{35}))));
+  p.add(Shape::line(wave,Stroke::new(if k==0{2.0_f32}else{0.7_f32},Color32::from_rgba_unmultiplied(150,45,255,if k==0{180}else{35}))));
  }
  let scale=(r.width()/1150.).min(h/280.).clamp(0.35,1.35);
  logo(&p,r.center(),scale,1.);
@@ -45,14 +45,14 @@ pub fn hero(ui:&mut Ui,w:f32,h:f32,selected:bool,remote:bool)->Response{
  p.text(r.right_top()+Vec2::new(-18.,50.*s),Align2::RIGHT_TOP,chrono::Local::now().format("%a %d %b").to_string(),FontId::proportional(14.*s),Color32::from_gray(190));
  p.text(r.left_bottom()+Vec2::new(20.,-16.),Align2::LEFT_BOTTOM,if remote{"REMOTE ENABLED"}else{"YOUR TV. YOUR WAY."},FontId::proportional(12.*s),Color32::from_gray(180));
  p.text(r.right_bottom()+Vec2::new(-20.,-16.),Align2::RIGHT_BOTTOM,"Settings  > ",FontId::proportional(16.*s),Color32::WHITE);
- p.rect_stroke(r,13.,Stroke::new(1.,Color32::from_rgb(79,52,111)),StrokeKind::Inside);
+ p.rect_stroke(r,13.,Stroke::new(1_f32,Color32::from_rgb(79,52,111)),StrokeKind::Inside);
  focus(ui.painter(),r,selected);response
 }
 pub fn tile(ui:&mut Ui,size:Vec2,label:&str,subtitle:&str,fill:Color32,text:Color32,selected:bool)->Response{
  let (r,response)=ui.allocate_exact_size(size,Sense::click());
  let p=ui.painter();
  p.rect_filled(r,11.,fill);
- p.rect_stroke(r,11.,Stroke::new(1.,Color32::from_white_alpha(34)),StrokeKind::Inside);
+ p.rect_stroke(r,11.,Stroke::new(1_f32,Color32::from_white_alpha(34)),StrokeKind::Inside);
  let center=r.center();let max_font=(size.x/((label.chars().count().max(4) as f32)*0.55)).clamp(12.,29.);
  let font=FontId::proportional(max_font.min(size.y*0.36));
  if label=="YouTube"{

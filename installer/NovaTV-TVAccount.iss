@@ -1,7 +1,7 @@
 [Setup]
 AppId={{BD6C402D-113C-4CB8-99A5-F27C4F1A297D}
 AppName=NovaTV TV Account Setup
-AppVersion=0.5.0
+AppVersion=0.6.1
 CreateAppDir=no
 Uninstallable=no
 PrivilegesRequired=admin
@@ -31,10 +31,10 @@ begin
       Params, ExpandConstant('{tmp}'), SW_SHOW, ewWaitUntilTerminated, ResultCode) then
       MsgBox('Could not launch TV account setup. No success is assumed.', mbError, MB_OK)
     else if ResultCode = 0 then
-      MsgBox('TV account setup completed. Sign out and choose TV. Your original account is unchanged.', mbInformation, MB_OK)
+      MsgBox('TV account setup completed. Sign out and choose the TV or TV2 account selected during setup.', mbInformation, MB_OK)
     else if ResultCode = 2 then
       MsgBox('TV account setup cancelled.', mbInformation, MB_OK)
     else
-      MsgBox('TV account setup failed. The script attempts to roll back any changes it made.', mbError, MB_OK);
+      MsgBox('TV account setup failed. Account changes are rolled back where possible. Any installed Microsoft runtime remains available.', mbError, MB_OK);
   end;
 end;

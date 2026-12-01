@@ -83,6 +83,9 @@ jobs:
           name: NovaTV-Preview-Setup
           path: dist/NovaTV-Preview-Setup.exe
           if-no-files-found: error
+      - name: Test real account creation after an old account was removed
+        shell: powershell
+        run: ./scripts/test-tv-account.ps1
       - name: Package separate TV account setup
         shell: pwsh
         run: |

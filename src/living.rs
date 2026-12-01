@@ -101,7 +101,7 @@ pub fn category(ui:&mut Ui,r:Rect,id:egui::Id,n:usize,label:&str,selected:bool,s
  let p=ui.painter();
  p.rect_filled(rr,12.,if selected{Color32::from_rgb(61,62,70)}else{Color32::from_rgb(31,32,39)});
  let ir=Rect::from_center_size(Pos2::new(rr.left()+34.*s,rr.center().y),Vec2::splat(27.*s));
- match n{4=>art!(ui,"film",ir),1=>art!(ui,"live",ir),2=>art!(ui,"games",ir),_=>art!(ui,"music",ir)}
+ match n{4=>art!(ui,"gallery",ir),1=>art!(ui,"office",ir),2=>art!(ui,"games",ir),_=>art!(ui,"music",ir)}
  text(ui,Pos2::new(rr.left()+60.*s,rr.center().y),Align2::LEFT_CENTER,label,17.*s,true,WHITE);
  ring(ui,rr,selected,12.);resp
 }

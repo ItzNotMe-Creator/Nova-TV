@@ -6,7 +6,7 @@ from urllib.request import Request, urlopen
 import hashlib
 
 PHOTOS = {
-    "cinema": "Movie theater seats (Unsplash).jpg",
+    "cinema": "Road to mountains (Unsplash).jpg",
     "live": "Davide-ragusa-gcDwzUGuUoI-unsplash.jpg",
     "gaming": "Dark Xbox controller (Unsplash).jpg",
     "music": "Front row audience (Unsplash).jpg",

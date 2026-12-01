@@ -36,7 +36,7 @@ fn save_pins(a:&[bool;11])->std::io::Result<()>{
 struct Tv{
  page:Page,return_page:Page,row:usize,col:usize,selected_app:usize,pins:[bool;11],
  availability:[Availability;11],scan_pending:bool,was_focused:bool,last_scan:Instant,scan_tx:mpsc::Sender<[Availability;11]>,scan_rx:mpsc::Receiver<[Availability;11]>,
- launch_tx:mpsc::Sender<(usize,Result<(),String>)>,launch_rx:mpsc::Receiver<(usize,Result<(),String>)>,
+ install_tx:mpsc::Sender<(usize,Result<(),String>)>,install_rx:mpsc::Receiver<(usize,Result<(),String>)>,installing:Option<usize>,install_result:[Option<String>;11],
  art:living::Art,videos:Vec<library::Video>,library_offset:usize,
  message:String,message_at:Instant,started:Instant,screen_dark:bool,
  pairing:Option<pairing::Pairing>,overlay:Option<overlay::Overlay>,
@@ -44,10 +44,10 @@ struct Tv{
 }
 impl Tv{
  fn new(ctx:&egui::Context,start_scan:bool)->Self{
-  let(scan_tx,scan_rx)=mpsc::channel();let(launch_tx,launch_rx)=mpsc::channel();
+  let(scan_tx,scan_rx)=mpsc::channel();let(install_tx,install_rx)=mpsc::channel();
   let mut tv=Self{
    page:Page::Home,return_page:Page::Apps,row:1,col:0,selected_app:4,pins:load_pins(),
-   availability:std::array::from_fn(|_|Availability::Checking),scan_pending:false,was_focused:true,last_scan:Instant::now(),scan_tx,scan_rx,launch_tx,launch_rx,
+   availability:std::array::from_fn(|_|Availability::Checking),scan_pending:false,was_focused:true,last_scan:Instant::now(),scan_tx,scan_rx,install_tx,install_rx,installing:None,install_result:std::array::from_fn(|_|None),
    art:living::Art::new(ctx),videos:Vec::new(),library_offset:0,message:String::new(),message_at:Instant::now(),
    started:Instant::now(),screen_dark:false,pairing:None,overlay:None,capture_path:None,capture_requested:false,
   };
@@ -108,15 +108,19 @@ impl Tv{
  fn detail(&mut self,n:usize){self.selected_app=n;self.return_page=self.page;self.page=Page::Detail;self.row=1;self.col=0;}
  fn launch(&mut self,n:usize){
   if n==0{self.go(Page::Apps);return;}
-  self.selected_app=n;
-  if matches!(self.availability[n],Availability::Missing|Availability::BrowserShortcut|Availability::Ambiguous){
-   if self.page!=Page::Detail{self.detail(n);}else{self.notify(format!("{}: {}",APPS[n],self.availability[n].label()));}
-   return;
-  }
-  self.notify(format!("Opening {}…",APPS[n]));
-  let tx=self.launch_tx.clone();std::thread::spawn(move||{let _=tx.send((n,apps::launch(APPS[n])));});
+  if self.page!=Page::Detail{self.detail(n);}
+  else{self.notify("Embedded playback is unavailable for this provider. No external window was opened.");}
  }
- fn store(&mut self,n:usize){match apps::store(APPS[n]){Ok(())=>self.notify("Microsoft Store opened. Check the publisher and platform before installing."),Err(e)=>self.notify(e)}}
+ fn install(&mut self,n:usize){
+  if self.installing.is_some(){self.notify("An installation is already running.");return;}
+  if apps::install_id(APPS[n]).is_none(){self.notify("No approved direct installer for this service.");return;}
+  self.installing=Some(n);self.install_result[n]=None;
+  self.notify(format!("Installing {} using Windows App Installer…",APPS[n]));
+  let tx=self.install_tx.clone();std::thread::spawn(move||{let _=tx.send((n,apps::install(APPS[n])));});
+ }
+ fn install_label(&self,n:usize)->&'static str{
+  if self.installing==Some(n){"Installing…"}else if self.availability[n]==Availability::Available{"Installed · external"}else if apps::install_id(APPS[n]).is_some(){"Install available"}else{"No direct installer"}
+ }
  fn toggle_pin(&mut self,n:usize){
   if n==0{return;}
   if !self.pins[n]&&self.home_ids().len()>=7{self.notify("The dock holds six favorites. Remove one before adding another.");return;}
@@ -150,7 +154,7 @@ impl Tv{
    Page::Apps=>if self.row<=2{let n=ORDER[(self.row-1)*5+self.col];self.launch(n);}else if self.col==0{self.detail(self.selected_app);}else{self.refresh_apps();self.notify("Checking installed Windows apps…");},
    Page::Library=>if self.row==3{self.library_action(self.col);}else{self.open_video(self.library_offset+(self.row-1)*4+self.col);},
    Page::Settings=>self.setting((self.row-1)*4+self.col,ctx),
-   Page::Detail=>match self.col{0=>if matches!(self.availability[self.selected_app],Availability::Missing|Availability::BrowserShortcut|Availability::Ambiguous){self.store(self.selected_app)}else{self.launch(self.selected_app)},1=>{self.refresh_apps();self.notify("Checking installed apps…");},2=>self.toggle_pin(self.selected_app),_=>self.go(self.return_page)},
+   Page::Detail=>match self.col{0=>if self.availability[self.selected_app]!=Availability::Available{self.install(self.selected_app)}else{self.launch(self.selected_app)},1=>{self.refresh_apps();self.notify("Checking installed apps…");},2=>self.toggle_pin(self.selected_app),_=>self.go(self.return_page)},
   }
  }
  fn back(&mut self){if self.page==Page::Detail{self.go(self.return_page);}else{self.go_home();}}
@@ -190,9 +194,9 @@ impl Tv{
   let m=45.*s;let gap=17.*s;let w=r.width()-m*2.;
   let y=r.top()+202.*s;let h=(r.height()*0.43).max(130.*s);
   let large=(w-gap*3.)*0.40;let small=(w-gap*3.-large)/3.;
-  let (first_title,first_sub)=if let Some(v)=self.videos.first(){(living::truncate(&v.title,36),"Your local video".to_owned())}else{("Movies & series".to_owned(),format!("Netflix · {}",self.availability[4].label()))};
+  let (first_title,first_sub)=if let Some(v)=self.videos.first(){(living::truncate(&v.title,36),"Your local video".to_owned())}else{("Movies & series".to_owned(),"Netflix · Integration unavailable".to_owned())};
   let titles=[first_title,"Live television".into(),"Gaming & live".into(),"Music".into()];
-  let subs=[first_sub,format!("DELTA TV · {}",self.availability[1].label()),format!("Twitch · {}",self.availability[2].label()),format!("Spotify · {}",self.availability[7].label())];
+  let subs=[first_sub,"DELTA TV · Integration unavailable".to_owned(),"Twitch · Integration unavailable".to_owned(),"Spotify · Integration unavailable".to_owned()];
   let mut x=r.left()+m;
   for i in 0..4{
    let width=if i==0{large}else{small};let rr=Rect::from_min_size(Pos2::new(x,y),Vec2::new(width,h));let id=ui.id().with(("feature",i));
@@ -213,7 +217,7 @@ impl Tv{
   let m=45.*s;let gap=18.*s;let w=(r.width()-2.*m-4.*gap)/5.;let h=154.*s;
   for(i,n)in ORDER.into_iter().enumerate(){
    let row=i/5+1;let col=i%5;let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+gap),r.top()+205.*s+(row-1) as f32*(h+gap)),Vec2::new(w,h));
-   let id=ui.id().with(("app",n));let res=living::app(ui,rr,id,n,APPS[n],self.selected(row,col),Some(self.availability[n].label()),s);self.click(ui,&res,row,col,ctx);
+   let id=ui.id().with(("app",n));let res=living::app(ui,rr,id,n,APPS[n],self.selected(row,col),Some(self.install_label(n)),s);self.click(ui,&res,row,col,ctx);
   }
   let y=r.bottom()-108.*s;let x=r.left()+m;
   for (col,label) in [format!("Manage {}",APPS[self.selected_app]),"Refresh apps".into()].iter().enumerate(){
@@ -270,16 +274,23 @@ impl Tv{
   }
  }
  fn detail_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
-  let n=self.selected_app;self.heading(ui,r,s,APPS[n],self.availability[n].label());
+  let n=self.selected_app;self.heading(ui,r,s,APPS[n],self.install_label(n));
   let m=45.*s;let p=Rect::from_min_size(Pos2::new(r.left()+m,r.top()+205.*s),Vec2::new(r.width()-2.*m,255.*s));living::panel(ui,p);
   let logo=Rect::from_min_size(p.min+Vec2::new(25.,25.)*s,Vec2::new(250.*s,205.*s));ui.painter().rect_filled(logo,18.,Color32::from_rgb(9,15,23));living::mark(ui,logo.shrink(34.*s),n,APPS[n],s);
   let x=logo.right()+35.*s;let y=p.top()+32.*s;
   living::text(ui,Pos2::new(x,y),Align2::LEFT_TOP,APPS[n],31.*s,true,living::WHITE);
   let line=match self.availability[n]{Availability::Available=>"A registered Windows application was found.",Availability::BrowserShortcut=>"Only a browser-installed shortcut was detected.",Availability::Ambiguous=>"More than one registered application matches this name.",Availability::Missing=>"No matching Windows application is installed.",_=>"Application availability has not been confirmed."};
   living::text(ui,Pos2::new(x,y+53.*s),Align2::LEFT_TOP,line,17.*s,false,living::MUTED);
-  living::text(ui,Pos2::new(x,y+90.*s),Align2::LEFT_TOP,"TV-style playback and provider compatibility depend on the app.",15.*s,false,living::MUTED);
-  living::text(ui,Pos2::new(x,y+120.*s),Align2::LEFT_TOP,"NovaTV never substitutes a normal website for an unavailable app.",15.*s,false,living::MUTED);
-  let labels=[if matches!(self.availability[n],Availability::Missing|Availability::BrowserShortcut|Availability::Ambiguous){"Install / Find in Store"}else{"Open app"},"Refresh status",if self.pins[n]{"Remove from dock"}else{"Add to dock"},"Back"];
+  living::text(ui,Pos2::new(x,y+90.*s),Align2::LEFT_TOP,"Installation does not enable embedded streaming. Playback is not integrated.",15.*s,false,living::MUTED);
+  living::text(ui,Pos2::new(x,y+120.*s),Align2::LEFT_TOP,"Install accepts Microsoft Store and package terms. No Store window is opened.",15.*s,false,living::MUTED);
+  let labels=[if self.installing==Some(n){"Installing…"}else if self.availability[n]==Availability::Available{"Playback unavailable"}else if apps::install_id(APPS[n]).is_some(){"Install"}else{"Unavailable"},"Refresh status",if self.pins[n]{"Remove from dock"}else{"Add to dock"},"Back"];
+  if let Some(result)=&self.install_result[n]{living::text(ui,Pos2::new(r.left()+m,p.bottom()+26.*s),Align2::LEFT_CENTER,&living::truncate(result,120),14.*s,false,living::MUTED);}
+  if self.installing==Some(n){
+   let bar=Rect::from_min_size(Pos2::new(r.left()+m,p.bottom()+48.*s),Vec2::new(r.width()-2.*m,6.*s));
+   ui.painter().rect_filled(bar,3.,Color32::from_gray(55));
+   let travel=(bar.width()*0.72).max(0.);let x=((self.started.elapsed().as_secs_f32()*0.5).sin()*0.5+0.5)*travel;
+   ui.painter().rect_filled(Rect::from_min_size(bar.min+Vec2::new(x,0.),Vec2::new(bar.width()*0.28,bar.height())),3.,Color32::from_rgb(160,206,244));ctx.request_repaint_after(Duration::from_millis(32));
+  }
   let w=(r.width()-2.*m-3.*15.*s)/4.;
   for(col,label)in labels.iter().enumerate(){let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(w+15.*s),r.bottom()-118.*s),Vec2::new(w,49.*s));let id=ui.id().with(("detail",col));
    let res=living::button(ui,rr,id,label,self.selected(1,col),col==0,s);self.click(ui,&res,1,col,ctx);
@@ -311,7 +322,10 @@ impl eframe::App for Tv{
   if focused&&!self.was_focused{self.refresh_apps();}
   if focused&&matches!(self.page,Page::Apps|Page::Detail)&&self.last_scan.elapsed()>Duration::from_secs(15){self.refresh_apps();}
   self.was_focused=focused;
-  let launches:Vec<_>=self.launch_rx.try_iter().collect();for(n,result)in launches{match result{Ok(())=>self.notify(format!("Launch requested for {}",APPS[n])),Err(e)=>{self.notify(e);self.refresh_apps();}}}
+  let results:Vec<_>=self.install_rx.try_iter().collect();for(n,result)in results{
+   self.installing=None;let msg=match result{Ok(())=>format!("{} installation completed; checking registration.",APPS[n]),Err(e)=>e};
+   self.install_result[n]=Some(msg.clone());self.notify(msg);self.refresh_apps();
+  }
   let elapsed=self.started.elapsed().as_secs_f32();
   if elapsed<1.3{ctx.request_repaint();egui::CentralPanel::default().frame(egui::Frame::new().fill(living::INK)).show(ctx,|ui|{design::logo(ui.painter(),ui.max_rect().center(),1.,(elapsed*2.5).min(1.));});return;}
   let keys=ctx.input(|i|[i.key_pressed(egui::Key::ArrowRight),i.key_pressed(egui::Key::ArrowLeft),i.key_pressed(egui::Key::ArrowUp),i.key_pressed(egui::Key::ArrowDown),i.key_pressed(egui::Key::Escape),i.key_pressed(egui::Key::Enter),i.modifiers.ctrl&&i.key_pressed(egui::Key::Q)]);
@@ -355,6 +369,7 @@ mod tests{
  #[test]fn favorites_and_navigation(){let mut tv=tv();tv.pins=DEFAULT_PINS;assert_eq!(tv.home_ids(),vec![4,3,1,2,10,7,0]);assert_eq!(tv.page,Page::Home);tv.move_focus(0,1);assert_eq!(tv.row,2);for _ in 0..20{tv.move_focus(1,0);}assert_eq!(tv.col,6);tv.move_focus(0,-1);assert_eq!(tv.col,3);}
  #[test]fn app_grid_navigation(){let mut tv=tv();tv.page=Page::Apps;tv.row=1;tv.col=3;tv.move_focus(0,1);assert_eq!(tv.row,2);assert_eq!(tv.selected_app,ORDER[8]);tv.move_focus(0,1);assert_eq!(tv.col,1);}
  #[test]fn empty_library_navigation(){let mut tv=tv();tv.page=Page::Library;tv.row=1;tv.clamp_focus();assert_eq!(tv.row,3);tv.move_focus(0,-1);assert_eq!(tv.row,0);}
+ #[test]fn streaming_tile_stays_in_nova(){let mut tv=tv();tv.availability[7]=Availability::Available;tv.launch(7);assert_eq!(tv.page,Page::Detail);assert_eq!(tv.selected_app,7);assert!(tv.installing.is_none());}
  #[test]fn detail_back(){let mut tv=tv();tv.page=Page::Apps;tv.detail(3);assert_eq!(tv.page,Page::Detail);tv.back();assert_eq!(tv.page,Page::Apps);}
  #[test]fn render_home_and_apps_at_720p(){
   let ctx=egui::Context::default();egui_extras::install_image_loaders(&ctx);design::install_fonts(&ctx);let mut tv=Tv::new(&ctx,false);

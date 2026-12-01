@@ -1,0 +1,29 @@
+name: iPhone remote preview
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - working-directory: ios
+        run: xcodegen generate
+      - working-directory: ios
+        run: xcodebuild -project NovaRemote.xcodeproj -scheme NovaRemote -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - working-directory: ios
+        run: |
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/NovaRemote.app Payload/
+          zip -qr NovaRemote.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaRemote-unsigned
+          path: ios/NovaRemote.ipa
+          if-no-files-found: error

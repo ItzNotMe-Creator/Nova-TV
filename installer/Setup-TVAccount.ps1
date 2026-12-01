@@ -19,8 +19,8 @@ if ([IO.Path]::GetExtension($source) -ne '.exe') { throw 'Select the tested Nova
 Write-Host 'This creates a NEW standard local account named TV, and starts NovaTV only after that account signs in.'
 Write-Host 'It does not replace Explorer, enable automatic login, change existing users, or alter Windows security settings.'
 Write-Host "Selected executable: $source"
-if (-not $PSCmdlet.ShouldProcess('New local TV account and its startup task', 'Install NovaTV')) { return }
-if ((Read-Host 'Type CREATE TV to continue') -cne 'CREATE TV') { return }
+if (-not $PSCmdlet.ShouldProcess('New local TV account and its startup task', 'Install NovaTV')) { exit 2 }
+if ((Read-Host 'Type CREATE TV to continue') -cne 'CREATE TV') { exit 2 }
 $password = Read-Host 'Choose a password for the new TV account' -AsSecureString
 if ($password.Length -eq 0) { throw 'A nonempty password is required.' }
 $createdUser = $false
@@ -44,6 +44,7 @@ try {
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
     $createdTask = $true
     Write-Host 'TV account created. Sign out and choose TV to test. Exit NovaTV normally to return to the Windows desktop.'
+    Write-Host 'Your original Windows account and desktop are unchanged.'
 } catch {
     if ($createdTask) { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue }
     if ($createdUser) { Remove-LocalUser -Name $accountName -ErrorAction SilentlyContinue }

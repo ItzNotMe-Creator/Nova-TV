@@ -23,6 +23,18 @@ pub fn allowed(n:usize,uri:&str)->bool{
  let Some(host)=u.host_str()else{return false;};
  s.domains.iter().any(|d|host==*d||host.strip_suffix(d).is_some_and(|prefix|prefix.ends_with('.')))
 }
+// Google explicitly prohibits OAuth inside embedded browsers. Do not impersonate a browser
+// or copy cookies from another profile to bypass that restriction.
+pub fn google_signin(uri:&str)->bool{
+ url::Url::parse(uri).ok().is_some_and(|u|u.scheme()=="https"&&u.host_str()==Some("accounts.google.com"))
+}
+pub fn auth_hint(n:usize)->&'static str{
+ match n{
+  3=>"Google sign-in is unavailable in this embedded view. YouTube can be browsed signed out.",
+  7=>"Use your Spotify email/password or email-code login instead of Continue with Google.",
+  _=>"Use the provider's own email/password or device-code sign-in, if offered.",
+ }
+}
 fn data_dir()->PathBuf{std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("NovaTV")}
 pub fn prepare_tv_account()->Result<(),String>{
  let path=data_dir().join("modules-v1.txt");
@@ -47,10 +59,11 @@ pub struct Session{
  pub service:usize,
  bounds:(i32,i32,u32,u32),
  events:std::sync::mpsc::Receiver<Event>,
+ last_issue:Option<String>,
  pub status:String,
 }
 #[cfg(windows)]
-enum Event{Popup(String),Blocked,Loaded}
+enum Event{Popup(String),Blocked,GoogleAuth,Loading,Loaded}
 #[cfg(windows)]
 fn rect(r:egui::Rect,scale:f32)->((i32,i32,u32,u32),wry::Rect){
  let x=(r.min.x*scale).round() as i32;let y=(r.min.y*scale).round() as i32;
@@ -70,27 +83,43 @@ impl Session{
   let view=wry::WebViewBuilder::with_web_context(&mut context)
    .with_url(s.url).with_bounds(b).with_background_color((12,16,24,255))
    .with_devtools(false).with_autoplay(false)
-   .with_navigation_handler(move|uri|{let ok=allowed(n,&uri)||uri=="about:blank";if !ok{let _=nav.send(Event::Blocked);}ok})
-   .with_new_window_req_handler(move|uri|{let _=popup.send(if allowed(n,&uri){Event::Popup(uri)}else{Event::Blocked});false})
+   .with_navigation_handler(move|uri|{
+    if google_signin(&uri){let _=nav.send(Event::GoogleAuth);return false;}
+    let ok=allowed(n,&uri)||uri=="about:blank";if !ok{let _=nav.send(Event::Blocked);}ok
+   })
+   .with_new_window_req_handler(move|uri|{
+    let event=if google_signin(&uri){Event::GoogleAuth}else if allowed(n,&uri){Event::Popup(uri)}else{Event::Blocked};
+    let _=popup.send(event);false
+   })
    .with_download_started_handler(|_,_|false)
-   .with_on_page_load_handler(move|event,_|{if matches!(event,wry::PageLoadEvent::Finished){let _=page.send(Event::Loaded);}})
+   .with_on_page_load_handler(move|event,_|{let _=page.send(match event{wry::PageLoadEvent::Started=>Event::Loading,wry::PageLoadEvent::Finished=>Event::Loaded});})
    .build_as_child(frame).map_err(|e|format!("Could not start embedded WebView2: {e}. Check that Microsoft Edge WebView2 Runtime is installed."))?;
   let _=view.focus();
-  Ok(Self{view,_context:context,service:n,bounds,events,status:"Loading official service…".into()})
+  Ok(Self{view,_context:context,service:n,bounds,events,last_issue:None,status:"Loading official service…".into()})
  }
  pub fn update(&mut self,r:egui::Rect,scale:f32)->Result<(),String>{
   let (bounds,b)=rect(r,scale);
   if bounds!=self.bounds{self.view.set_bounds(b).map_err(|e|e.to_string())?;self.bounds=bounds;}
   for e in self.events.try_iter(){match e{
-   Event::Popup(uri)=>{if let Err(e)=self.view.load_url(&uri){self.status=e.to_string();}},
-   Event::Blocked=>self.status="External link blocked. Some sign-in flows may require a supported browser.".into(),
-   Event::Loaded=>self.status="Page loaded · playback not verified".into(),
+   Event::Popup(uri)=>{
+    // Do not turn authentication popups into top-level navigation, which discards window.opener.
+    // Ordinary same-provider links can still be opened through the current page.
+    let _=uri;
+    self.last_issue=Some("This service requested a separate popup. Use direct sign-in or a device code if offered.".into());
+   },
+   Event::Blocked=>self.last_issue=Some("A redirect outside the approved service was blocked.".into()),
+   Event::GoogleAuth=>self.last_issue=Some(auth_hint(self.service).into()),
+   Event::Loading=>self.status="Loading…".into(),
+   Event::Loaded=>self.status="Page loaded".into(),
   }}
   Ok(())
  }
  pub fn origin(&self)->String{self.view.url().ok().and_then(|u|url::Url::parse(&u).ok()).and_then(|u|u.host_str().map(str::to_owned)).unwrap_or_default()}
  pub fn back(&self){let _=self.view.evaluate_script("history.back()");}
- pub fn reload(&self){let _=self.view.reload();}
+ pub fn reload(&mut self){self.last_issue=None;let _=self.view.reload();}
+ pub fn restart(&mut self){self.last_issue=None;if let Some(s)=service(self.service){let _=self.view.load_url(s.url);}}
+ pub fn issue(&self)->Option<&str>{self.last_issue.as_deref()}
+ pub fn clear_issue(&mut self){self.last_issue=None;}
  pub fn focus(&self){let _=self.view.focus();}
  pub fn close(&self){let _=self.view.set_visible(false);let _=self.view.focus_parent();}
 }
@@ -101,12 +130,13 @@ impl Session{
  pub fn open(_: &eframe::Frame,_:usize,_:egui::Rect,_:f32)->Result<Self,String>{Err("The embedded runtime is Windows-only.".into())}
  pub fn update(&mut self,_:egui::Rect,_:f32)->Result<(),String>{Ok(())}
  pub fn origin(&self)->String{String::new()}
- pub fn back(&self){} pub fn reload(&self){} pub fn focus(&self){} pub fn close(&self){}
+ pub fn back(&self){} pub fn reload(&mut self){} pub fn restart(&mut self){} pub fn issue(&self)->Option<&str>{None} pub fn clear_issue(&mut self){} pub fn focus(&self){} pub fn close(&self){}
 }
 #[cfg(test)]
 mod tests{
  use super::*;
  #[test]fn all_catalog_modules(){for n in 1..=10{let s=service(n).unwrap();assert!(allowed(n,s.url));}assert!(service(0).is_none());}
+ #[test]fn google_login_is_distinguished(){assert!(google_signin("https://accounts.google.com/o/oauth2/v2/auth"));assert!(!google_signin("https://accounts.google.com.example.org/"));assert!(!google_signin("https://www.youtube.com/"));assert!(auth_hint(7).contains("Spotify"));}
  #[test]fn navigation_boundary(){assert!(allowed(3,"https://accounts.google.com/"));assert!(!allowed(3,"https://youtube.com.evil.example"));assert!(!allowed(3,"https://evilyoutube.com"));assert!(!allowed(3,"http://youtube.com"));assert!(!allowed(3,"file:///C:/Windows/"));assert!(!allowed(3,"https://evil.example@youtube.com/"));assert!(!allowed(3,"https://youtube.com:8080/"));}
 }
 

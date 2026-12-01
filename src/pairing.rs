@@ -45,7 +45,7 @@ pub fn start()->io::Result<Pairing>{
  let ip=match probe.local_addr()?.ip(){std::net::IpAddr::V4(ip) if ip.is_private()||ip.is_link_local()=>ip,_=>return Err(io::Error::other("No private IPv4 interface detected"))};
  let listener=TcpListener::bind((ip,47821))?;listener.set_nonblocking(true)?;
  let (tx,rx)=mpsc::sync_channel(64);let stop=Arc::new(AtomicBool::new(false));let flag=stop.clone();
- thread::spawn(move||{while !flag.load(Ordering::Relaxed){match listener.accept(){Ok((stream,_))=>{let _=session(stream,&key,&flag,&tx);},Err(e) if e.kind()==io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(50)),Err(_)=>break;}}});
+ thread::spawn(move||{while !flag.load(Ordering::Relaxed){match listener.accept(){Ok((stream,_))=>{let _=session(stream,&key,&flag,&tx);},Err(e) if e.kind()==io::ErrorKind::WouldBlock=>thread::sleep(Duration::from_millis(50)),Err(_)=>break,}}});
  Ok(Pairing{host:ip.to_string(),key:hex::encode(key),rx,stop})
 }
 #[cfg(test)]

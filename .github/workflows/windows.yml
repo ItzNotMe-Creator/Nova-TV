@@ -35,6 +35,13 @@ jobs:
       - name: Fetch optional CC0 artwork
         run: python scripts/fetch_artwork.py
       - run: cargo test
+      - name: Render actual dashboard geometry for visual review
+        run: cargo test preview::render_preview_artifacts -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NovaTV-UI-review
+          path: dist/ui-review/*.png
+          if-no-files-found: error
       - name: Verify native embedded WebView2 child (required)
         timeout-minutes: 3
         env:

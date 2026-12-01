@@ -18,8 +18,8 @@ const ORDER:[usize;10]=[4,3,1,2,10,7,5,6,8,9];
 const DEFAULT_PINS:[bool;11]=[true,true,true,true,true,false,false,true,false,false,true];
 const NAV:[&str;5]=["For You","Apps","Library","Settings","Exit"];
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-enum Page{Home,Apps,Library,Settings,Detail}
-impl Page{fn tab(self)->usize{match self{Self::Home=>0,Self::Apps|Self::Detail=>1,Self::Library=>2,Self::Settings=>3}}}
+enum Page{Home,Apps,Library,Settings,Detail,Quick}
+impl Page{fn tab(self)->usize{match self{Self::Home=>0,Self::Apps|Self::Detail=>1,Self::Library=>2,Self::Settings|Self::Quick=>3}}}
 fn prefs()->PathBuf{std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("NovaTV").join("favorites-v2.txt")}
 fn load_pins()->[bool;11]{
  let mut a=DEFAULT_PINS;
@@ -35,7 +35,7 @@ fn save_pins(a:&[bool;11])->std::io::Result<()>{
  std::fs::write(path,a.iter().map(|b|if *b{'1'}else{'0'}).collect::<String>())
 }
 struct Tv{
- page:Page,return_page:Page,row:usize,col:usize,selected_app:usize,pins:[bool;11],
+ page:Page,return_page:Page,quick_return:Page,row:usize,col:usize,selected_app:usize,pins:[bool;11],
  art:living::Art,videos:Vec<library::Video>,library_offset:usize,
  message:String,message_at:Instant,started:Instant,screen_dark:bool,
  pairing:Option<pairing::Pairing>,overlay:Option<overlay::Overlay>,
@@ -45,7 +45,7 @@ struct Tv{
 impl Tv{
  fn new(ctx:&egui::Context,start_scan:bool)->Self{
   let mut tv=Self{
-   page:Page::Home,return_page:Page::Apps,row:1,col:0,selected_app:4,pins:load_pins(),
+   page:Page::Home,return_page:Page::Apps,quick_return:Page::Home,row:1,col:0,selected_app:4,pins:load_pins(),
    art:living::Art::new(ctx),videos:Vec::new(),library_offset:0,message:String::new(),message_at:Instant::now(),
    started:Instant::now(),screen_dark:false,pairing:None,overlay:None,capture_path:None,capture_requested:false,modules:runtime::load_modules(),pending_service:None,session:None,
   };
@@ -57,7 +57,8 @@ impl Tv{
  fn home_ids(&self)->Vec<usize>{let mut a=ORDER.into_iter().filter(|n|self.pins[*n]).collect::<Vec<_>>();a.push(0);a}
  fn page_rows(&self)->[usize;4]{
   match self.page{
-   Page::Home=>[5,4,self.home_ids().len(),0],
+   Page::Home=>[5,4,self.home_ids().len(),3],
+   Page::Quick=>[2,2,2,2],
    Page::Apps=>[5,5,5,2],
    Page::Library=>{let left=self.videos.len().saturating_sub(self.library_offset);[5,left.min(4),left.saturating_sub(4).min(4),4]},
    Page::Settings=>[5,4,4,0],
@@ -75,6 +76,8 @@ impl Tv{
   if p==Page::Library{self.refresh_library();}
  }
  fn go_home(&mut self){self.go(Page::Home);}
+ fn open_quick(&mut self){if self.page!=Page::Quick{self.quick_return=self.page;self.go(Page::Quick);}}
+ fn close_quick(&mut self){let page=self.quick_return;self.go(page);}
  fn move_focus(&mut self,dx:isize,dy:isize){
   let rows=self.page_rows();
   if dy!=0{
@@ -82,7 +85,7 @@ impl Tv{
    while (0..4).contains(&row)&&rows[row as usize]==0{row+=dy.signum();}
    if (0..4).contains(&row){
     self.row=row as usize;
-    if self.row==0{self.col=self.page.tab();}else{self.col=self.col.min(rows[self.row].saturating_sub(1));}
+    if self.row==0{self.col=if self.page==Page::Quick{0}else{self.page.tab()};}else{self.col=self.col.min(rows[self.row].saturating_sub(1));}
    }
   }
   self.col=(self.col as isize+dx).clamp(0,rows[self.row].saturating_sub(1) as isize) as usize;
@@ -95,7 +98,7 @@ impl Tv{
   if response.hovered()&&ui.input(|i|i.pointer.delta().length_sq()>0.){self.focus(row,col);}
  }
  fn nav(&mut self,n:usize,ctx:&egui::Context){
-  match n{0=>self.go_home(),1=>self.go(Page::Apps),2=>self.go(Page::Library),3=>self.go(Page::Settings),_=>ctx.send_viewport_cmd(egui::ViewportCommand::Close)}
+  match n{0=>self.go_home(),1=>self.go(Page::Apps),2=>self.go(Page::Library),3=>self.open_quick(),_=>ctx.send_viewport_cmd(egui::ViewportCommand::Close)}
  }
  fn detail(&mut self,n:usize){self.selected_app=n;self.return_page=self.page;self.page=Page::Detail;self.row=1;self.col=0;}
  fn launch(&mut self,n:usize){
@@ -162,18 +165,20 @@ impl Tv{
  }
  fn activate(&mut self,ctx:&egui::Context){
   self.clamp_focus();
+  if self.page==Page::Quick{self.quick_action(self.row*2+self.col,ctx);return;}
   if self.row==0{self.nav(self.col,ctx);return;}
   match self.page{
    Page::Home=>if self.row==1{
     if self.col==0&&!self.videos.is_empty(){self.open_video(0);}else{self.launch([4,1,2,7][self.col.min(3)]);}
-   }else if let Some(n)=self.home_ids().get(self.col).copied(){self.launch(n)},
+   }else if self.row==2{if let Some(n)=self.home_ids().get(self.col).copied(){self.launch(n)}}else{match self.col{0=>self.go(Page::Library),1=>self.go(Page::Apps),_=>self.open_quick()}},
    Page::Apps=>if self.row<=2{let n=ORDER[(self.row-1)*5+self.col];self.launch(n);}else if self.col==0{self.detail(self.selected_app);}else{self.modules=runtime::load_modules();self.notify("Service modules refreshed.");},
    Page::Library=>if self.row==3{self.library_action(self.col);}else{self.open_video(self.library_offset+(self.row-1)*4+self.col);},
    Page::Settings=>self.setting((self.row-1)*4+self.col,ctx),
+   Page::Quick=>{},
    Page::Detail=>match self.col{0=>if !self.modules[self.selected_app]{self.install(self.selected_app)}else{self.launch(self.selected_app)},1=>{self.notify("Modules use the official service inside NovaTV. Playback compatibility varies.");},2=>self.toggle_pin(self.selected_app),_=>self.go(self.return_page)},
   }
  }
- fn back(&mut self){if self.session.is_some(){self.close_session();self.go_home();return;}if self.page==Page::Detail{self.go(self.return_page);}else{self.go_home();}}
+ fn back(&mut self){if self.page==Page::Quick{self.close_quick();return;}if self.session.is_some(){self.close_session();self.go_home();return;}if self.page==Page::Detail{self.go(self.return_page);}else{self.go_home();}}
  fn command(&mut self,c:Command,ctx:&egui::Context){
   if matches!(c,Command::Screen){self.toggle_screen();return;}
   if self.screen_dark{platform::wake_screen();self.screen_dark=false;}
@@ -183,6 +188,7 @@ impl Tv{
   match c{Command::Back=>self.back(),Command::Up=>self.move_focus(0,-1),Command::Down=>self.move_focus(0,1),Command::Left=>self.move_focus(-1,0),Command::Right=>self.move_focus(1,0),Command::Select=>self.activate(ctx),other=>{platform::apply(&other);}}
  }
  fn click(&mut self,ui:&egui::Ui,response:&egui::Response,row:usize,col:usize,ctx:&egui::Context){
+  if self.page==Page::Quick{return;}
   self.hover(ui,response,row,col);if response.clicked(){self.focus(row,col);self.activate(ctx);}
  }
  fn header(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
@@ -207,28 +213,87 @@ impl Tv{
   living::text(ui,p+Vec2::new(2.,56.)*s,Align2::LEFT_TOP,subtitle,17.*s,false,living::MUTED);
  }
  fn home_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
-  let m=46.*s;let gap=14.*s;let w=r.width()-m*2.;
+  let m=42.*s;let gap=13.*s;let w=r.width()-m*2.;
   let labels=["Movies & series","Live TV","Live streams","Music"];
   let service_ids=[4,1,2,7];
-  let hero_index=if self.row==1{self.col.min(3)}else{0};
-  let hero=Rect::from_min_max(Pos2::new(r.left()+m,r.top()+92.*s),Pos2::new(r.right()-m,r.bottom()-300.*s));
-  let title=if hero_index==0{self.videos.first().map(|v|living::truncate(&v.title,42)).unwrap_or_else(||"Movie night".into())}else{["","Live television","Watch live","Find your sound"][hero_index].into()};
+  let hero_index=if self.page==Page::Home&&self.row==1{self.col.min(3)}else{0};
+  let top=r.top()+89.*s;
+  let hero_h=(r.height()*0.32).max(170.*s);
+  let large=w*0.61;
+  let hero=Rect::from_min_size(Pos2::new(r.left()+m,top),Vec2::new(large,hero_h));
+  let title=if hero_index==0{self.videos.first().map(|v|living::truncate(&v.title,32)).unwrap_or_else(||"Movie night".into())}else{["","Live television","Watch live","Find your sound"][hero_index].into()};
   let sub=if hero_index==0&&!self.videos.is_empty(){"Your library"}else{APPS[service_ids[hero_index]]};
   let hero_id=ui.id().with("cinematic");let res=living::hero(ui,hero,hero_id,&self.art,hero_index,&title,sub,s);
-  if res.clicked(){self.focus(1,hero_index);self.activate(ctx);}
-  let cy=hero.bottom()+16.*s;let ch=63.*s;let cw=(w-3.*gap)/4.;
+  if self.page!=Page::Quick&&res.clicked(){self.focus(1,hero_index);self.activate(ctx);}
+  let sx=hero.right()+gap;let sw=(w-large-gap*2.)/2.;
+  for (i,(index,title,sub)) in [(1,"On live TV","DELTA TV"),(2,"Live & gaming","Twitch")].into_iter().enumerate(){
+   let rr=Rect::from_min_size(Pos2::new(sx+i as f32*(sw+gap),top),Vec2::new(sw,hero_h));
+   let id=ui.id().with(("hero-side",i));
+   let res=living::editorial(ui,rr,id,&self.art,index,title,sub,false,s);
+   if self.page!=Page::Quick&&res.clicked(){self.focus(1,index);self.activate(ctx);}
+  }
+  let cy=hero.bottom()+14.*s;let ch=46.*s;let cw=(w-3.*gap)/4.;
   for i in 0..4{
    let rr=Rect::from_min_size(Pos2::new(r.left()+m+i as f32*(cw+gap),cy),Vec2::new(cw,ch));
-   let id=ui.id().with(("category",i));let res=living::category(ui,rr,id,service_ids[i],labels[i],self.selected(1,i),s);
+   let id=ui.id().with(("category",i));let res=living::category(ui,rr,id,service_ids[i],labels[i],self.page==Page::Home&&self.selected(1,i),s);
    self.click(ui,&res,1,i,ctx);
   }
-  let ids=self.home_ids();let dy=r.bottom()-137.*s;let dh=95.*s;
-  living::text(ui,Pos2::new(r.left()+m,dy-12.*s),Align2::LEFT_BOTTOM,"Your apps",19.*s,true,living::WHITE);
+  let ids=self.home_ids();let dy=cy+ch+41.*s;let dh=81.*s;
+  living::text(ui,Pos2::new(r.left()+m,dy-9.*s),Align2::LEFT_BOTTOM,"Your apps",19.*s,true,living::WHITE);
   let cell=(w-gap*(ids.len().saturating_sub(1) as f32))/ids.len() as f32;
   for(col,n)in ids.iter().copied().enumerate(){
    let rr=Rect::from_min_size(Pos2::new(r.left()+m+col as f32*(cell+gap),dy),Vec2::new(cell,dh));let id=ui.id().with(("dock",n));
-   let res=living::app(ui,rr,id,n,APPS[n],self.selected(2,col),None,s);self.click(ui,&res,2,col,ctx);
+   let res=living::app(ui,rr,id,n,APPS[n],self.page==Page::Home&&self.selected(2,col),None,s);self.click(ui,&res,2,col,ctx);
   }
+  let ey=dy+dh+43.*s;let eh=(r.bottom()-34.*s-ey).max(52.*s);let ew=(w-gap*2.)/3.;
+  living::text(ui,Pos2::new(r.left()+m,ey-9.*s),Align2::LEFT_BOTTOM,"Explore NovaTV",19.*s,true,living::WHITE);
+  let library_count=format!("{} local videos",self.videos.len());
+  let items=[("Your library",library_count.as_str(),"▸"),("App collection","Browse and manage apps","▦"),("Quick settings","Sound, screen and remote","⚙")];
+  for (i,(label,value,glyph)) in items.into_iter().enumerate(){
+   let rr=Rect::from_min_size(Pos2::new(r.left()+m+i as f32*(ew+gap),ey),Vec2::new(ew,eh));
+   let id=ui.id().with(("explore",i));
+   let res=living::quick_tile(ui,rr,id,label,value,glyph,self.page==Page::Home&&self.selected(3,i),s);
+   self.click(ui,&res,3,i,ctx);
+  }
+ }
+ fn quick_action(&mut self,n:usize,ctx:&egui::Context){
+  match n{
+   0=>self.close_quick(),1=>self.go(Page::Settings),
+   2=>self.setting(4,ctx),3=>self.setting(5,ctx),
+   4=>self.setting(3,ctx),5=>self.setting(2,ctx),
+   6=>{self.go(Page::Settings);self.row=1;self.col=0;if self.pairing.is_none(){self.setting(0,ctx);}},
+   _=>self.setting(1,ctx),
+  }
+ }
+ fn quick_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
+  let p=ui.painter();
+  p.rect_filled(r,0.,Color32::from_black_alpha(95));
+  let bw=(330.*s).min(r.width()*0.55);let blade=Rect::from_min_size(r.left_top()+Vec2::new(12.,12.)*s,Vec2::new(bw,r.height()-24.*s));
+  p.rect_filled(blade.translate(Vec2::new(8.,4.)*s),22.,Color32::from_black_alpha(95));
+  p.rect_filled(blade,22.,Color32::from_rgb(35,40,52));
+  p.rect_stroke(blade,22.,egui::Stroke::new(1.0,Color32::from_white_alpha(26)),egui::StrokeKind::Inside);
+  let left=blade.left()+18.*s;
+  living::text(ui,Pos2::new(left,blade.top()+24.*s),Align2::LEFT_TOP,"Quick settings",25.*s,true,living::WHITE);
+  living::text(ui,Pos2::new(left,blade.top()+63.*s),Align2::LEFT_TOP,"NovaTV controls",13.*s,false,living::MUTED);
+  let gap=10.*s;let cw=(bw-36.*s-gap)/2.;
+  let y=blade.top()+101.*s;let head_h=44.*s;
+  for (col,label) in ["Close","All settings"].iter().enumerate(){
+   let rr=Rect::from_min_size(Pos2::new(left+col as f32*(cw+gap),y),Vec2::new(cw,head_h));
+   let id=ui.id().with(("quick-header",col));
+   let res=living::button(ui,rr,id,label,self.selected(0,col),false,s);
+   self.hover(ui,&res,0,col);if res.clicked(){self.focus(0,col);self.quick_action(col,ctx);return;}
+  }
+  let pointer=if self.overlay.is_some(){"On"}else{"Off"};
+  let remote=if self.pairing.is_some(){"Enabled"}else{"Not paired"};
+  let items=[("Volume","Down","−"),("Volume","Up","+"),("Sound","Toggle mute","♪"),("Screen","Turn off","⏻"),("iPhone remote",remote,"↗"),("Magic Pointer",pointer,"◎")];
+  let h=((blade.height()-210.*s-2.*gap)/3.).clamp(64.*s,132.*s);
+  for(i,(label,value,glyph))in items.into_iter().enumerate(){
+   let row=i/2+1;let col=i%2;let rr=Rect::from_min_size(Pos2::new(left+col as f32*(cw+gap),y+head_h+15.*s+(row-1)as f32*(h+gap)),Vec2::new(cw,h));
+   let id=ui.id().with(("quick-tile",i));
+   let res=living::quick_tile(ui,rr,id,label,value,glyph,self.selected(row,col),s);
+   self.hover(ui,&res,row,col);if res.clicked(){self.focus(row,col);self.quick_action(i+2,ctx);return;}
+  }
+  living::text(ui,blade.left_bottom()+Vec2::new(18.,-20.)*s,Align2::LEFT_BOTTOM,"Back / Esc to close",12.*s,false,living::MUTED);
  }
  fn apps_ui(&mut self,ui:&mut egui::Ui,r:Rect,s:f32,ctx:&egui::Context){
   self.heading(ui,r,s,"Apps","Your entertainment collection");
@@ -311,7 +376,9 @@ impl Tv{
   let size=ui.available_size().max(Vec2::new(320.,200.));let(r,_)=ui.allocate_exact_size(size,egui::Sense::hover());
   let s=(r.width()/1440.).min(r.height()/810.).clamp(0.35,2.0);
   living::background(ui,r);self.header(ui,r,s,ctx);
-  match self.page{Page::Home=>self.home_ui(ui,r,s,ctx),Page::Apps=>self.apps_ui(ui,r,s,ctx),Page::Library=>self.library_ui(ui,r,s,ctx),Page::Settings=>self.settings_ui(ui,r,s,ctx),Page::Detail=>self.detail_ui(ui,r,s,ctx)}
+  let content=if self.page==Page::Quick{self.quick_return}else{self.page};
+  match content{Page::Home=>self.home_ui(ui,r,s,ctx),Page::Apps=>self.apps_ui(ui,r,s,ctx),Page::Library=>self.library_ui(ui,r,s,ctx),Page::Settings=>self.settings_ui(ui,r,s,ctx),Page::Detail=>self.detail_ui(ui,r,s,ctx),Page::Quick=>{}}
+  if self.page==Page::Quick{self.quick_ui(ui,r,s,ctx);return;}
   if !self.message.is_empty()&&self.message_at.elapsed()<Duration::from_secs(8){
    let msg=living::truncate(&self.message,115);
    living::text(ui,Pos2::new(r.center().x,r.bottom()-20.*s),Align2::CENTER_CENTER,&msg,14.*s,true,living::WHITE);
@@ -384,10 +451,11 @@ mod tests{
  #[test]fn app_grid_navigation(){let mut tv=tv();tv.page=Page::Apps;tv.row=1;tv.col=3;tv.move_focus(0,1);assert_eq!(tv.row,2);assert_eq!(tv.selected_app,ORDER[8]);tv.move_focus(0,1);assert_eq!(tv.col,1);}
  #[test]fn empty_library_navigation(){let mut tv=tv();tv.page=Page::Library;tv.row=1;tv.clamp_focus();assert_eq!(tv.row,3);tv.move_focus(0,-1);assert_eq!(tv.row,0);}
  #[test]fn streaming_tile_stays_in_nova(){let mut tv=tv();tv.modules[7]=true;tv.launch(7);assert_eq!(tv.pending_service,Some(7));assert_eq!(tv.selected_app,7);tv.close_session();assert!(tv.pending_service.is_none());}
+ #[test]fn quick_settings_preserves_page(){let mut tv=tv();tv.page=Page::Apps;tv.open_quick();assert_eq!(tv.page,Page::Quick);assert_eq!(tv.page_rows(),[2,2,2,2]);tv.back();assert_eq!(tv.page,Page::Apps);}
  #[test]fn detail_back(){let mut tv=tv();tv.page=Page::Apps;tv.detail(3);assert_eq!(tv.page,Page::Detail);tv.back();assert_eq!(tv.page,Page::Apps);}
  #[test]fn render_home_and_apps_at_720p(){
   let ctx=egui::Context::default();egui_extras::install_image_loaders(&ctx);design::install_fonts(&ctx);let mut tv=Tv::new(&ctx,false);
-  for page in [Page::Home,Page::Apps,Page::Library,Page::Settings,Page::Detail]{
+  for page in [Page::Home,Page::Apps,Page::Library,Page::Settings,Page::Detail,Page::Quick]{
    tv.page=page;tv.clamp_focus();
    let out=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,Vec2::new(1280.,720.))),..Default::default()},|ctx|{egui::CentralPanel::default().frame(egui::Frame::new().inner_margin(0)).show(ctx,|ui|tv.draw(ui,ctx));});
    assert!(!out.shapes.is_empty());

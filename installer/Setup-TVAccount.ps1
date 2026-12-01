@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $setupLog = Join-Path $env:LOCALAPPDATA 'NovaTV-account-setup.log'
-trap { $message = $_.Exception.Message; Set-Content -LiteralPath $setupLog -Value $message -Encoding UTF8 -ErrorAction SilentlyContinue; Write-Host $message -ForegroundColor Red; Write-Host "Details: $setupLog"; exit 1 }
+trap { $message = $_.Exception.Message; Set-Content -LiteralPath $setupLog -Value $message -Encoding UTF8 -ErrorAction SilentlyContinue; Write-Host $message -ForegroundColor Red; Write-Host "Details: $setupLog"; if ($Gui) { try { [void][System.Windows.Forms.MessageBox]::Show($message,'NovaTV setup error','OK','Error') } catch {} }; exit 1 }
 if (-not [Environment]::Is64BitProcess) { throw 'Use 64-bit Windows PowerShell.' }
 $source = (Resolve-Path -LiteralPath $Executable).Path
 if ([IO.Path]::GetExtension($source) -ne '.exe') { throw 'Select the bundled NovaTV executable.' }
@@ -28,7 +28,7 @@ function Get-TVPassword([string]$Name) {
     if (-not $Gui) { return (Read-Host "Choose a password for $Name" -AsSecureString) }
     $form = New-Object System.Windows.Forms.Form
     $form.Text = 'NovaTV | Create your TV account'
-    $form.ClientSize = [Drawing.Size]::new(460,245)
+    $form.ClientSize = [Drawing.Size]::new(460,305)
     $form.StartPosition = 'CenterScreen'
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
@@ -48,19 +48,29 @@ function Get-TVPassword([string]$Name) {
     $hint.Location = [Drawing.Point]::new(20,60)
     $hint.Size = [Drawing.Size]::new(420,44)
     $form.Controls.Add($hint)
+    $passwordLabel = New-Object Windows.Forms.Label
+    $passwordLabel.Text = 'Password'
+    $passwordLabel.Location = [Drawing.Point]::new(20,108)
+    $passwordLabel.AutoSize = $true
+    $form.Controls.Add($passwordLabel)
     $passwordBox = New-Object Windows.Forms.TextBox
-    $passwordBox.Location = [Drawing.Point]::new(20,111)
+    $passwordBox.Location = [Drawing.Point]::new(20,134)
     $passwordBox.Size = [Drawing.Size]::new(420,27)
     $passwordBox.UseSystemPasswordChar = $true
     $form.Controls.Add($passwordBox)
+    $confirmLabel = New-Object Windows.Forms.Label
+    $confirmLabel.Text = 'Confirm password'
+    $confirmLabel.Location = [Drawing.Point]::new(20,172)
+    $confirmLabel.AutoSize = $true
+    $form.Controls.Add($confirmLabel)
     $confirmBox = New-Object Windows.Forms.TextBox
-    $confirmBox.Location = [Drawing.Point]::new(20,150)
+    $confirmBox.Location = [Drawing.Point]::new(20,198)
     $confirmBox.Size = [Drawing.Size]::new(420,27)
     $confirmBox.UseSystemPasswordChar = $true
     $form.Controls.Add($confirmBox)
     $ok = New-Object Windows.Forms.Button
     $ok.Text = 'Create account'
-    $ok.Location = [Drawing.Point]::new(285,194)
+    $ok.Location = [Drawing.Point]::new(285,250)
     $ok.Size = [Drawing.Size]::new(155,35)
     $ok.BackColor = [Drawing.Color]::FromArgb(220,230,245)
     $ok.ForeColor = [Drawing.Color]::FromArgb(24,27,34)
@@ -73,7 +83,7 @@ function Get-TVPassword([string]$Name) {
     $form.Controls.Add($ok)
     $cancel = New-Object Windows.Forms.Button
     $cancel.Text = 'Cancel'
-    $cancel.Location = [Drawing.Point]::new(175,194)
+    $cancel.Location = [Drawing.Point]::new(175,250)
     $cancel.Size = [Drawing.Size]::new(100,35)
     $cancel.DialogResult = 'Cancel'
     $form.Controls.Add($cancel)

@@ -32,7 +32,7 @@ impl Default for Tv{
 impl Tv{
  fn home_ids(&self)->Vec<usize>{self.installed.iter().enumerate().filter_map(|(i,b)|b.then_some(i)).collect()}
  fn category_ids(&self)->&'static [usize]{match self.cat{0=>&[1,3],1=>&[2,3],2=>&[3],3=>&[7,3],_=>&[]}}
- fn recent_ids(&self)->Vec<usize>{if self.recent.is_empty(){vec![1,3,4,2,7]}else{self.recent.clone()}}
+ fn recent_ids(&self)->Vec<usize>{if self.recent.is_empty(){vec![1,4,2,7,3]}else{self.recent.clone()}}
  fn open_page(&mut self,p:usize){self.page=p;self.row=2;self.col=0;self.store_action=false;self.message.clear();}
  fn go_home(&mut self){self.open_page(0)}
  fn count(&self)->usize{match self.page{0=>match self.row{0=>1,1=>5,2=>self.home_ids().len(),3=>self.recent_ids().len(),_=>4},1=>10,2=>8,3=>self.category_ids().len(),_=>1}.max(1)}
@@ -90,7 +90,7 @@ impl Tv{
   if response.hovered()&&ui.input(|i|i.pointer.delta().length_sq()>0.){self.row=row;self.col=col;}
  }
  fn app_tiles(&mut self,ui:&mut egui::Ui,ids:&[usize],row:usize,w:f32,h:f32,ctx:&egui::Context){
-  let cell=((w-(ids.len().saturating_sub(1) as f32)*8.)/(ids.len().max(1) as f32)).max(35.);
+  let cell=((w-(ids.len().saturating_sub(1) as f32)*12.)/(ids.len().max(1) as f32)).max(35.);
   ui.horizontal(|ui|{
    for (col,n) in ids.iter().copied().enumerate(){
     let (name,c)=APPS[n];let text=if n==4{Color32::from_rgb(225,9,20)}else if n==3||n==8{Color32::BLACK}else{Color32::WHITE};
@@ -100,30 +100,37 @@ impl Tv{
   });
  }
  fn home_ui(&mut self,ui:&mut egui::Ui,w:f32,h:f32,ctx:&egui::Context){
-  let hero_h=(h*0.42).max(145.);let rail_w=(w*0.054).clamp(53.,82.);
+  let hero_h=(h*0.43).max(145.);let rail_w=(w*0.043).clamp(48.,70.);
   ui.horizontal(|ui|{
    ui.vertical(|ui|{
+    ui.add_space((hero_h*0.07).max(5.));
     for (n,name) in NAV.iter().enumerate(){
-     let response=design::tile(ui,Vec2::new(rail_w,(hero_h-24.)/4.),name,"",if n==0{Color32::from_rgb(65,30,134)}else{design::BG},Color32::WHITE,self.row==4&&self.col==n);
+     let response=design::nav(ui,Vec2::new(rail_w,(hero_h*0.18).clamp(33.,62.)),name,n==0,self.row==4&&self.col==n);
      self.hover(ui,&response,4,n);if response.clicked(){self.nav(n,ctx);}
     }
    });
-   let response=design::hero(ui,w-rail_w-8.,hero_h,self.row==0,self.pairing.is_some());
+   let response=design::hero(ui,w-rail_w-12.,hero_h,self.row==0,self.pairing.is_some());
    self.hover(ui,&response,0,0);if response.clicked(){self.open_page(2);}
   });
-  let cat_h=(h*0.085).max(42.);
+  ui.add_space((h*0.018).clamp(6.,18.));
+  let cat_h=(h*0.074).max(38.);
   ui.horizontal(|ui|{
    for (n,(name,c)) in CATS.iter().enumerate(){
-    let response=design::tile(ui,Vec2::new((w-32.)/5.,cat_h),name,"",design::color(*c),Color32::WHITE,self.row==1&&self.col==n);
+    let response=design::category(ui,Vec2::new((w-48.)/5.,cat_h),name,design::color(*c),self.row==1&&self.col==n);
     self.hover(ui,&response,1,n);if response.clicked(){self.cat=n;self.open_page(3);}
    }
   });
-  ui.add_space(6.);
-  let ids=self.home_ids();self.app_tiles(ui,&ids,2,w,(h*0.125).max(62.),ctx);
-  ui.add_space(8.);
-  design::row_title(ui,if self.recent.is_empty(){"Quick access"}else{"Recently opened"});
+  ui.add_space((h*0.022).clamp(8.,20.));
+  let ids=self.home_ids();self.app_tiles(ui,&ids,2,w,(h*0.118).max(55.),ctx);
+  ui.add_space((h*0.023).clamp(8.,23.));
+  design::row_title(ui,if self.recent.is_empty(){"Explore"}else{"Recently opened"});
+  ui.add_space(2.);
   let ids=self.recent_ids();
-  self.app_tiles(ui,&ids,3,w,(h*0.15).max(70.),ctx);
+  let cell=(w-12.*(ids.len().saturating_sub(1) as f32))/ids.len().max(1) as f32;
+  ui.horizontal(|ui|{for (col,n) in ids.iter().copied().enumerate(){
+   let response=design::cover(ui,Vec2::new(cell,(h*0.163).max(64.)),n,self.row==3&&self.col==col);
+   self.hover(ui,&response,3,col);if response.clicked(){self.row=3;self.col=col;self.activate(ctx);}
+  }});
  }
  fn catalog_ui(&mut self,ui:&mut egui::Ui,w:f32,ctx:&egui::Context){
   design::row_title(ui,"App Store");
@@ -172,7 +179,7 @@ impl Tv{
 }
 impl eframe::App for Tv{
  fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
-  let mut style=(*ctx.style()).clone();style.visuals=egui::Visuals::dark();style.spacing.item_spacing=Vec2::splat(8.);ctx.set_style(style);
+  let mut style=(*ctx.style()).clone();style.visuals=egui::Visuals::dark();style.spacing.item_spacing=Vec2::splat(12.);ctx.set_style(style);
   ctx.request_repaint_after(Duration::from_secs(1));
   if self.pairing.is_some(){ctx.request_repaint_after(Duration::from_millis(16));let commands:Vec<_>=self.pairing.as_ref().unwrap().rx.try_iter().take(32).collect();for c in commands{self.command(c,ctx);}}
   let launches:Vec<_>=self.launch_rx.try_iter().collect();for (n,result) in launches{match result{Ok(())=>{self.recent.retain(|i|*i!=n);self.recent.insert(0,n);self.recent.truncate(5);self.message=format!("Launch requested for {}",APPS[n].0);},Err(e)=>self.message=e}}
@@ -186,7 +193,7 @@ impl eframe::App for Tv{
   if keys[0]{self.move_focus(1,0);}if keys[1]{self.move_focus(-1,0);}
   if keys[2]{self.move_focus(0,-1);}if keys[3]{self.move_focus(0,1);}
   if keys[4]{self.go_home();}if keys[5]{self.activate(ctx);}
-  egui::CentralPanel::default().frame(egui::Frame::new().fill(design::BG).inner_margin(20)).show(ctx,|ui|{
+  egui::CentralPanel::default().frame(egui::Frame::new().fill(design::BG).inner_margin(28)).show(ctx,|ui|{
    let w=ui.available_width();let h=ui.available_height();
    egui::ScrollArea::vertical().auto_shrink([false,false]).show(ui,|ui|{
     match self.page{0=>self.home_ui(ui,w,h,ctx),1=>self.catalog_ui(ui,w,ctx),2=>self.settings_ui(ui,w,ctx),3=>{design::row_title(ui,CATS[self.cat].0);let ids=self.category_ids();if ids.is_empty(){ui.label("No compatible apps have been configured for this category.");}else{self.app_tiles(ui,ids,self.row,w,100.,ctx);}if ui.button("Return home").clicked(){self.go_home();}},_=>{}}
@@ -197,7 +204,7 @@ impl eframe::App for Tv{
 }
 fn main()->eframe::Result{
  platform::keep_awake();
- eframe::run_native("NovaTV OS",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_fullscreen(true),..Default::default()},Box::new(|_|Ok(Box::new(Tv::default()))))
+ eframe::run_native("NovaTV OS",eframe::NativeOptions{viewport:egui::ViewportBuilder::default().with_fullscreen(true),..Default::default()},Box::new(|cc|{egui_extras::install_image_loaders(&cc.egui_ctx);design::install_fonts(&cc.egui_ctx);Ok(Box::new(Tv::default()))}))
 }
 
 #[cfg(test)]

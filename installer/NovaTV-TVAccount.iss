@@ -1,7 +1,7 @@
 [Setup]
 AppId={{BD6C402D-113C-4CB8-99A5-F27C4F1A297D}
 AppName=NovaTV TV Account Setup
-AppVersion=0.6.2
+AppVersion=0.6.3
 CreateAppDir=no
 Uninstallable=no
 PrivilegesRequired=admin
@@ -24,11 +24,11 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    Params := '-NoProfile -ExecutionPolicy RemoteSigned -File "' +
+    Params := '-NoProfile -STA -ExecutionPolicy RemoteSigned -File "' +
       ExpandConstant('{tmp}\Setup-TVAccount.ps1') + '" -Executable "' +
-      ExpandConstant('{tmp}\novatv.exe') + '"';
+      ExpandConstant('{tmp}\novatv.exe') + '" -Gui';
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      Params, ExpandConstant('{tmp}'), SW_SHOW, ewWaitUntilTerminated, ResultCode) then
+      Params, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       MsgBox('Could not launch TV account setup. No success is assumed.', mbError, MB_OK)
     else if ResultCode = 0 then
       MsgBox('TV account setup completed. Sign out and choose the TV or TV2 account selected during setup.', mbInformation, MB_OK)
